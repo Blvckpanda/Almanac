@@ -9,10 +9,10 @@
 | Charting     | Matplotlib + Seaborn | Figure generation and `.png` export            |
 | Excel export | openpyxl 3.1+        | Workbook assembly, sheet writing, image embed  |
 | HTML export  | base64 (stdlib)      | Self-contained single-file report generation   |
-| Web UI       | Streamlit >= 1.66    | Optional presentation-only UI (`ui/app.py`)    |
+| Forecasting  | scikit-learn + pydantic | Quantile models, backtest (`forecasting/`)  |
 | CLI          | argparse (stdlib)    | Argument parsing — no extra dependency         |
 | Linting      | ruff (E/F/W/I)       | CI lint gate, same command runs locally        |
-| Testing      | pytest               | 198-test suite (181 core + 17 UI), synthetic   |
+| Testing      | pytest               | Core + forecasting suites, synthetic data      |
 | Environment  | venv / Docker        | Dependency isolation and reproducibility       |
 
 ## System Boundaries
@@ -22,15 +22,15 @@
   delegates execution to `pipeline.py` with `log=print` and an
   `on_analyse` head-preview printer.
 
-- `ui/app.py` — Thin, presentation-only Streamlit web UI (`ui/__init__.py`
-  marks the package). Imports only `config.py`, `narrative.py`, and
-  `pipeline.py` (never stage modules) and contains zero analysis logic or
-  schema-name branches. Derives all controls from `config.SCHEMA_REGISTRY`,
-  caches uploaded CSV bytes with `@st.cache_data` (SHA-256 keyed), runs
-  every pipeline invocation inside an isolated `tempfile.TemporaryDirectory`
-  (`output_dir` and `log_path`), materializes charts/reports/quality rows
-  into `st.session_state` before cleanup, and surfaces `(SystemExit,
-  Exception)` as plain-English `st.error` messages.
+- `forecasting/` — Probabilistic forecasting package (P10/P50/P90). Reads
+  the one schema registry in `config.py` through each entry's `forecast`
+  sub-dict (`forecasting/config.py` derives its view from it). Sibling
+  stage modules (`schemas`, `ingest`, `features`, `baselines`, `models`,
+  `metrics`) never import each other; only `config` is shared and
+  `forecasting/pipeline.py` orchestrates the chronological backtest that
+  `pipeline.py` calls when `--forecast` is set. The Streamlit UI shipped
+  in PR #20 and was retired in the Almanac unification — the HTML report
+  is the single presentation surface.
 
 - `pipeline.py` — Shared full-chain orchestration facade (`LOAD →
   MERGE → CLEAN → ANALYSE → DETECT → VISUALISE → EXPORT`). Exposes

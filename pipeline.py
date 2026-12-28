@@ -18,6 +18,7 @@ PipelineResult.messages without writing to stdout. Callers such as
 main.py pass log=print to stream progress to the terminal.
 """
 
+import hashlib
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -65,6 +66,26 @@ class PipelineResult:
     report_paths: dict[str, Path] = field(default_factory=dict)
     run_ids: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
+
+
+def dataset_fingerprint(paths: list[Path]) -> str:
+    """
+    Return a short, stable SHA-256 fingerprint of the input file bytes.
+
+    Every Proof block carries this fingerprint so a report can be tied
+    back to the exact dataset that produced it.
+
+    Parameters:
+        paths (list[Path]): input files in a fixed order
+
+    Returns:
+        str: first 16 hex characters of the SHA-256 over the file bytes,
+            prefixed with "sha256:"
+    """
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(Path(path).read_bytes())
+    return "sha256:" + digest.hexdigest()[:16]
 
 
 def _make_emitter(
@@ -247,6 +268,8 @@ def run_post_clean(
     log: Callable[[str], None] | None = None,
     messages: list[str] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
+    forecast_steps: int | None = None,
+    provenance: dict | None = None,
 ) -> PipelineResult:
     """
     Run the shared post-clean stages: ANALYSE → DETECT → VISUALISE → EXPORT.
@@ -328,6 +351,51 @@ def run_post_clean(
             f"Unexpected error during anomaly detection: {e}"
         ) from e
 
+    # ── FORECAST (optional) ───────────────────────────────────────
+    forecast_info: dict | None = None
+    if forecast_steps is not None:
+        try:
+            import forecasting
+            from forecasting import ingest as forecast_ingest
+            from forecasting import schemas as forecast_schemas
+
+            if schema not in forecasting.config.SCHEMA_REGISTRY:
+                supported = ", ".join(sorted(forecasting.config.SCHEMA_REGISTRY))
+                raise SystemExit(
+                    f"Error: --forecast is not available for schema '{schema}'. "
+                    f"Forecastable schemas: {supported}."
+                )
+            emit(
+                f"[FORECAST] Chronological backtest, horizon={forecast_steps} "
+                f"step(s) at the schema's cadence..."
+            )
+            forecast_config = forecast_schemas.ForecastConfig(
+                schema_name=schema, horizon_steps=forecast_steps, dc_scale=1.0
+            )
+            canonical_df = forecast_ingest.to_canonical_frame(
+                clean_df, schema_name=schema, dc_scale=1.0, log=emit
+            )
+            forecast_result = forecasting.run_backtest(
+                canonical_df,
+                schema_name=schema,
+                forecast_config=forecast_config,
+                log=emit,
+            )
+            forecast_summary = forecast_result.metrics_summary
+            forecast_info = {
+                "horizon_steps": forecast_steps,
+                "metrics": forecast_summary,
+                "n_predictions": int(forecast_summary["n_predictions"]),
+            }
+            emit(
+                f"[FORECAST] Complete: nMAE={forecast_summary['nmae']:.4f}, "
+                f"Skill(MAE) vs persistence={forecast_summary['skill_score_mae']:.4f}"
+            )
+        except SystemExit:
+            raise
+        except Exception as e:
+            raise SystemExit(f"Unexpected error during forecasting: {e}") from e
+
     # ── VISUALISE ─────────────────────────────────────────────────
     try:
         chart_paths = visualise_fn(results, schema, charts_dir=charts_dir)
@@ -364,6 +432,8 @@ def run_post_clean(
                 output_dir=target_dir,
                 run_ids=normalised_ids,
                 log_path=log_path,
+                forecast=forecast_info,
+                provenance=provenance,
             )
             report_paths["html"] = html_path
             emit(f"Report saved → {html_path}")
@@ -393,6 +463,7 @@ def run_from_frames(
     log_path: Path | None = None,
     log: Callable[[str], None] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
+    forecast_steps: int | None = None,
 ) -> PipelineResult:
     """
     Run the full pipeline starting from in-memory DataFrame(s).
@@ -429,6 +500,7 @@ def run_from_frames(
     validate_format(fmt)
     validate_dc_scale(dc_scale, schema)
     validate_weather_args(schema, weather_df is not None)
+    provenance: dict | None = None
 
     messages: list[str] = []
     emit = _make_emitter(messages, log)
@@ -473,6 +545,8 @@ def run_from_frames(
         log=log,
         messages=messages,
         on_analyse=on_analyse,
+        forecast_steps=forecast_steps,
+        provenance=provenance,
     )
 
 
@@ -487,6 +561,7 @@ def run_from_paths(
     log_path: Path | None = None,
     log: Callable[[str], None] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
+    forecast_steps: int | None = None,
 ) -> PipelineResult:
     """
     Run the full pipeline starting from CSV file path(s).
@@ -523,6 +598,19 @@ def run_from_paths(
     validate_format(fmt)
     validate_dc_scale(dc_scale, schema)
     validate_weather_args(schema, weather_file is not None)
+
+    fingerprint_paths = [Path(file_path)]
+    if weather_file is not None:
+        fingerprint_paths.append(Path(weather_file))
+    try:
+        fingerprint: str | None = dataset_fingerprint(fingerprint_paths)
+    except OSError:
+        fingerprint = None
+    provenance: dict = {
+        "app": config.APP_NAME,
+        "version": config.APP_VERSION,
+        "dataset_fingerprint": fingerprint,
+    }
 
     messages: list[str] = []
     emit = _make_emitter(messages, log)
@@ -568,6 +656,8 @@ def run_from_paths(
         log=log,
         messages=messages,
         on_analyse=on_analyse,
+        forecast_steps=forecast_steps,
+        provenance=provenance,
     )
 
 
@@ -581,6 +671,7 @@ def run_batch(
     log_path: Path | None = None,
     log: Callable[[str], None] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
+    forecast_steps: int | None = None,
 ) -> PipelineResult:
     """
     Run the pipeline on all .csv files in a folder and export one
@@ -694,6 +785,7 @@ def run_batch(
         f"[BATCH] Consolidated: {len(consolidated_df):,} total rows "
         f"from {len(run_ids)} file(s)"
     )
+    provenance: dict | None = None
 
     return run_post_clean(
         consolidated_df,
@@ -705,4 +797,6 @@ def run_batch(
         log=log,
         messages=messages,
         on_analyse=on_analyse,
+        forecast_steps=forecast_steps,
+        provenance=provenance,
     )

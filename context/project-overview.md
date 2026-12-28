@@ -150,18 +150,19 @@ and a distribution spec (`bins` or `group_mean`).
 ### Tooling
 - CLI: `--file`, `--folder`, `--weather-file`, `--dc-scale`,
   `--log-path`, `--output`, `--schema` (registry-driven choices),
-  `--format excel|html|both`.
-- Web UI: optional thin Streamlit (`>=1.66`) interface at `ui/app.py`
-  (`requirements-ui.txt`) deriving all controls and views from
-  `config.SCHEMA_REGISTRY`, `pipeline.py`, and `narrative.py` inside
-  per-run temporary directories.
+  `--format excel|html|both`, `--forecast STEPS` (optional probabilistic
+  backtest; adds the Forecast and Proof blocks to the HTML report).
+- Forecasting package (`forecasting/`): reads the one schema registry
+  from `config.py` through each entry's `forecast` sub-dict; strict
+  ingest → leakage-safe features → baselines → quantile model →
+  chronological `TimeSeriesSplit` backtest → metrics.
 - Docker: single reproducible container, host volumes for
-  data/output/logs (`requirements.txt` remains Streamlit-free).
-- CI: ruff lint job gating a Streamlit-free pytest matrix on Python
-  3.11/3.12 (`--ignore=tests/test_ui_app.py`), a dedicated Python 3.12
-  `ui` job running `tests/test_ui_app.py`, plus a scoped demo-freshness
-  workflow (Python 3.10 reached EOL in October 2026 and is no longer
-  supported).
+  data/output/logs.
+- CI: ruff lint job gating a pytest matrix on Python 3.11/3.12, plus a
+  scoped demo-freshness workflow (Python 3.10 reached EOL in October
+  2026 and is no longer supported). The Streamlit UI was retired in the
+  Almanac unification: the self-contained HTML report is the single
+  presentation surface.
 
 ## Scope
 
@@ -173,8 +174,8 @@ and a distribution spec (`bins` or `group_mean`).
 - Matplotlib/Seaborn chart generation (four charts per run)
 - Excel + self-contained HTML export
 - Programmatic orchestration facade (`pipeline.py`) and thin CLI wrapper (`main.py`)
-- Thin presentation-only Streamlit web UI (`ui/app.py` + `requirements-ui.txt`)
-- pytest suite (198 tests: 181 core + 17 UI `AppTest`, fully synthetic data) with ruff gate in CI
+- Probabilistic forecasting half (`forecasting/`: P10/P50/P90, skill vs persistence, coverage) behind `--forecast`
+- pytest suite (core + ported forecasting suite, fully synthetic data) with ruff gate in CI
 - Docker packaging (`python:3.12-slim`); `context/` reference documents
 
 ### Out of Scope
@@ -184,17 +185,14 @@ and a distribution spec (`bins` or `group_mean`).
 - Unverified IEC 61724 performance-ratio claims when nameplate capacity
   or sensor orientation is undocumented (calculation stays gated behind
   `nameplate_kw`)
-- ML forecasting models (confirmed as a separate future companion repo
-  post-Streamlit UI so this repo stays lean and focused on ETL + reporting)
+- Day-ahead NWP-backed forecasting (the forecast half is SCADA-history
+  only; weather-feed adapters are a later milestone)
 
-### Pending Human Step
-- Manual Streamlit Community Cloud deployment (`ui/app.py`, Python 3.12, auto-discovered `ui/requirements.txt`) and adding the live app link to `README.md`
-
-### Planned Outside the Scope (Separate Companion Repo)
-- Wind/solar power forecasting benchmark consuming this pipeline's
-  cleaned output (ultra-short-term SCADA LightGBM vs. Persistence /
-  Smart Persistence and/or NWP-backed day-ahead forecasting) — deferred
-  until after the Streamlit UI ships.
+### Retired
+- The Streamlit web UI (`ui/app.py`, `requirements-ui.txt`,
+  `.streamlit/config.toml`, 17 `AppTest` UI tests) — replaced by the
+  self-contained HTML report as the single presentation surface. The old
+  spec is archived at `docs/archive/streamlit-ui-spec.md`.
 
 ## Success Criteria
 

@@ -147,7 +147,7 @@
 
 - `main.py` — Project root. Thin CLI entry point delegating to `pipeline.py`.
 - `pipeline.py` — Project root. Shared full-chain orchestration facade.
-- `ui/__init__.py` / `ui/app.py` — `ui/` package. Presentation-only Streamlit web UI over `pipeline.py`, `config.py`, and `narrative.py`.
+- `forecasting/` — Probabilistic forecasting package (P10/P50/P90): `config.py` (view of the one registry), `schemas.py`, `ingest.py`, `features.py`, `baselines.py`, `models.py`, `metrics.py`, `pipeline.py`, `cli.py`. Sibling stages import only `config`.
 - `ingest.py` — Project root. Load and validate.
 - `clean.py` — Project root. Clean and log.
 - `analyse.py` — Project root. Statistics and aggregations.
@@ -166,7 +166,7 @@
 - `output/` — Generated `.xlsx` / `.html` reports.
 - `output/charts/` — Generated `.png` chart figures.
 - `logs/` — `data_quality.log`. Append-only.
-- `requirements.txt` / `requirements-ui.txt` / `requirements-dev.txt` / `ui/requirements.txt` — Pinned core runtime / optional Streamlit UI / dev / Cloud auto-discovered UI dependencies (kept in sync via `tests/test_config.py`).
-- `.streamlit/config.toml` — Project root. Streamlit browser configuration (`gatherUsageStats = false`).
+- `requirements.txt` / `requirements-dev.txt` — Pinned core runtime dependencies (pipeline + forecasting) and dev dependencies.
+- `tests/forecasting/` — Ported forecasting suite with its own `conftest.py`.
 - `README.md` — Project root. Usage documentation.
 - `LICENSE` — Project root. MIT.

@@ -117,23 +117,21 @@ def test_demo_constants_match_registry():
     assert config.DEMO_DATA_FILENAME.endswith(".csv")
 
 
-def test_ui_requirements_stays_in_sync_with_root_and_ui_files():
-    """ui/requirements.txt stays synced with requirements.txt + requirements-ui.txt."""
-    def _clean_lines(path: Path) -> list[str]:
-        return [
-            line.strip()
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        ]
+def test_forecast_registry_is_derived_from_the_product_registry():
+    """forecasting/config.py must read the one registry, never a mirror."""
+    from forecasting import config as forecast_config
 
-    core_lines = _clean_lines(PROJECT_ROOT / "requirements.txt")
-    ui_root_lines = _clean_lines(PROJECT_ROOT / "requirements-ui.txt")
-    ui_cloud_lines = _clean_lines(PROJECT_ROOT / "ui" / "requirements.txt")
-
-    assert all("streamlit" not in line.lower() for line in core_lines)
-    assert "-r requirements.txt" in ui_root_lines
-
-    expected_cloud_lines = core_lines + [
-        line for line in ui_root_lines if line != "-r requirements.txt"
-    ]
-    assert ui_cloud_lines == expected_cloud_lines
+    forecastable = {
+        name for name, cfg in config.SCHEMA_REGISTRY.items() if "forecast" in cfg
+    }
+    assert set(forecast_config.SCHEMA_REGISTRY) == forecastable
+    for name in forecastable:
+        assert forecast_config.SCHEMA_REGISTRY[name]["date_format"] == (
+            config.SCHEMA_REGISTRY[name]["date_format"]
+        )
+        assert forecast_config.SCHEMA_REGISTRY[name]["required_columns"] == (
+            config.SCHEMA_REGISTRY[name]["required_columns"]
+        )
+        assert forecast_config.SCHEMA_REGISTRY[name]["interval_minutes"] == (
+            config.SCHEMA_REGISTRY[name]["interval_minutes"]
+        )

@@ -150,6 +150,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="excel",
         help="Report format: excel (default), html, or both.",
     )
+    parser.add_argument(
+        "--forecast",
+        type=int,
+        default=None,
+        metavar="STEPS",
+        help="Run the probabilistic P10/P50/P90 forecast backtest at this "
+             "lead time in schema cadence steps (e.g. 24 on the 10-minute "
+             "wind schema = 4 hours) and add the Forecast block to the HTML "
+             "report. Forecastable schemas: wind, solar, solar_weather.",
+    )
     return parser.parse_args(argv)
 
 
@@ -161,6 +171,7 @@ def run_single(
     weather_file: Path | None = None,
     dc_scale: float = 1.0,
     log_path: Path | None = None,
+    forecast_steps: int | None = None,
 ) -> None:
     """
     Run the full pipeline on a single CSV file via pipeline.run_from_paths().
@@ -194,6 +205,7 @@ def run_single(
         log_path=log_path,
         log=print,
         on_analyse=_print_analyse_previews,
+        forecast_steps=forecast_steps,
     )
 
 
@@ -204,6 +216,7 @@ def run_batch(
     fmt: str,
     dc_scale: float = 1.0,
     log_path: Path | None = None,
+    forecast_steps: int | None = None,
 ) -> None:
     """
     Run the pipeline on all .csv files in a folder via pipeline.run_batch().
@@ -235,6 +248,7 @@ def run_batch(
         log_path=log_path,
         log=print,
         on_analyse=_print_analyse_previews,
+        forecast_steps=forecast_steps,
     )
 
 
@@ -304,12 +318,14 @@ def main() -> None:
                 weather_file=args.weather_file,
                 dc_scale=args.dc_scale,
                 log_path=args.log_path,
+                forecast_steps=args.forecast,
             )
         else:
             run_batch(
                 args.folder, args.output, args.schema, args.format,
                 dc_scale=args.dc_scale,
                 log_path=args.log_path,
+                forecast_steps=args.forecast,
             )
     except SystemExit:
         raise

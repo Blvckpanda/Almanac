@@ -192,6 +192,43 @@ ANOMALY_TYPE_COLORS = {
     ANOMALY_TYPE_PEER_UNDER:       "#D35400",
 }
 
+# ── Product Identity ───────────────────────────────────────────────
+# Shown on reports and embedded in the Proof block of every run.
+APP_NAME = "Almanac"
+APP_VERSION = "2.0.0"
+
+# ── Canonical Forecast Column Names ────────────────────────────────
+# The forecasting half reads the same SCHEMA_REGISTRY entries below
+# through their "forecast" sub-dict and maps every raw SCADA column to
+# these canonical names. Defined once, here.
+CANONICAL_TIMESTAMP        = "timestamp_utc"
+CANONICAL_PLANT_ID         = "plant_id"
+CANONICAL_ASSET_ID         = "asset_id"
+CANONICAL_TARGET_POWER_KW  = "power_kw"
+CANONICAL_DC_POWER_KW      = "dc_power_kw"
+CANONICAL_WIND_SPEED_MS    = "wind_speed_ms"
+CANONICAL_WIND_DIR_DEG     = "wind_direction_deg"
+CANONICAL_THEORETICAL_KW   = "theoretical_power_kw"
+CANONICAL_IRRADIANCE_WM2   = "irradiance_wm2"
+CANONICAL_AMBIENT_TEMP_C   = "ambient_temp_c"
+CANONICAL_MODULE_TEMP_C    = "module_temp_c"
+CANONICAL_CLEARSKY_GHI_WM2 = "clearsky_ghi_wm2"
+CANONICAL_QUALITY_FLAG     = "quality_flag"
+
+DEFAULT_PLANT_ID = "default_plant"
+DEFAULT_ASSET_ID = "default_asset"
+
+# ── Forecast Defaults & Physical Thresholds ────────────────────────
+DEFAULT_QUANTILES: tuple[float, ...] = (0.1, 0.5, 0.9)
+DEFAULT_HORIZON_STEPS = 4
+DEFAULT_N_SPLITS = 5
+DEFAULT_LAG_OFFSETS: tuple[int, ...] = (0, 1, 2, 4)
+DEFAULT_ROLLING_WINDOWS: tuple[int, ...] = (4, 12)
+DEFAULT_CLEARSKY_INDEX_MAX = 1.5
+DEFAULT_MIN_CLEARSKY_WM2 = 50.0
+DEFAULT_SOLAR_ZENITH_MAX_DEG = 85.0
+DEFAULT_PEAK_CLEARSKY_WM2 = 1000.0
+
 # ── Schema Registry ────────────────────────────────────────────────
 # Adding a new schema requires ONLY a column-constant block above and
 # one registry entry here. Pipeline modules derive everything else —
@@ -274,6 +311,23 @@ SCHEMA_REGISTRY = {
         },
         "interval_minutes":         10,
         "power_curve_bin_width":    0.5,  # IEC 61400-12-1: 0.5 m/s bins
+        "forecast": {
+            "asset_type":  "wind",
+            "target_col":  COL_ACTIVE_POWER,
+            "column_map": {
+                COL_DATETIME:       CANONICAL_TIMESTAMP,
+                COL_ACTIVE_POWER:   CANONICAL_TARGET_POWER_KW,
+                COL_WIND_SPEED:     CANONICAL_WIND_SPEED_MS,
+                COL_THEORETICAL:    CANONICAL_THEORETICAL_KW,
+                COL_WIND_DIRECTION: CANONICAL_WIND_DIR_DEG,
+            },
+            "exogenous_feature_cols": [
+                CANONICAL_WIND_SPEED_MS,
+                CANONICAL_THEORETICAL_KW,
+            ],
+            "default_baseline": "persistence",
+            "nameplate_kw":     None,
+        },
         "power_curve_min_samples":  3,    # 3 × 10-min rows ≈ 30 min
         "methodology_note": (
             "The measured power curve uses IEC 61400-12-1-style 0.5 m/s "
@@ -334,6 +388,24 @@ SCHEMA_REGISTRY = {
             COL_TOTAL_YIELD:    "Total Yield (kWh)",
         },
         "interval_minutes":         15,
+        "forecast": {
+            "asset_type":  "solar",
+            "target_col":  COL_AC_POWER,
+            "plant_col":   COL_PLANT_ID,
+            "asset_id_col": COL_SOURCE_KEY,
+            "column_map": {
+                COL_SOLAR_DATETIME: CANONICAL_TIMESTAMP,
+                COL_PLANT_ID:       CANONICAL_PLANT_ID,
+                COL_SOURCE_KEY:     CANONICAL_ASSET_ID,
+                COL_DC_POWER:       CANONICAL_DC_POWER_KW,
+                COL_AC_POWER:       CANONICAL_TARGET_POWER_KW,
+            },
+            "exogenous_feature_cols": [
+                CANONICAL_DC_POWER_KW,
+            ],
+            "default_baseline": "smart_persistence",
+            "nameplate_kw":     None,
+        },
         "methodology_note": (
             "This ratio is inverter AC-DC conversion efficiency, not "
             "the IEC 61724 performance ratio, which requires irradiance "
@@ -403,6 +475,28 @@ SCHEMA_REGISTRY = {
         },
         "interval_minutes":         15,
         "hours_from_plant_intervals": True,
+        "forecast": {
+            "asset_type":  "solar",
+            "target_col":  COL_AC_POWER,
+            "min_irradiance_wm2": IRRADIANCE_MIN_FOR_RATIO,
+            "column_map": {
+                COL_SOLAR_DATETIME:      CANONICAL_TIMESTAMP,
+                COL_PLANT_ID:            CANONICAL_PLANT_ID,
+                COL_SOURCE_KEY:          CANONICAL_ASSET_ID,
+                COL_DC_POWER:            CANONICAL_DC_POWER_KW,
+                COL_AC_POWER:            CANONICAL_TARGET_POWER_KW,
+                COL_IRRADIATION:         CANONICAL_IRRADIANCE_WM2,
+                COL_AMBIENT_TEMPERATURE: CANONICAL_AMBIENT_TEMP_C,
+                COL_MODULE_TEMPERATURE:  CANONICAL_MODULE_TEMP_C,
+            },
+            "exogenous_feature_cols": [
+                CANONICAL_DC_POWER_KW,
+                CANONICAL_IRRADIANCE_WM2,
+                CANONICAL_AMBIENT_TEMP_C,
+                CANONICAL_MODULE_TEMP_C,
+            ],
+            "default_baseline": "smart_persistence",
+        },
         # Absent or None means no capacity-normalized metric is produced
         # and no standard-based efficiency claim is made. Set a
         # documented value in kW to enable the gated performance ratio.

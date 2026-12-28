@@ -1,4 +1,6 @@
-# Energy Operations Data Dashboard
+# Almanac
+
+*The renewable-plant report card: what it made, what it lost, why — and what is coming.*
 
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Pandas](https://img.shields.io/badge/Pandas-2.x-150458?style=flat-square&logo=pandas&logoColor=white)
@@ -11,7 +13,18 @@
 
 This registry-driven Python pipeline ingests operational SCADA CSV files (Wind Turbine, Solar Power Generation with plant weather sensors, or Hydro Turbine). It cleans and validates each file, runs anomaly detection, and exports a multi-sheet Excel workbook and a self-contained HTML report with embedded charts and plain-English summaries.
 
+The forecasting half lives in `forecasting/` and runs behind `--forecast`: a leakage-safe chronological backtest producing P10/P50/P90 quantile forecasts with a skill score against persistence. Pass `--forecast 24` and the same HTML report gains a Forecast block — and a Proof block carrying the dataset fingerprint, tool version and run ID.
+
 The pipeline computes efficiency against reference benchmarks, measures a wind power curve on IEC 61400-12-1:2022 centred 0.5 m/s bins (`[v - 0.25, v + 0.25)`), converts interval power to daily energy (kWh), flags implausible solar AC/DC scaling (with an explicit `--dc-scale` option), and writes an append-only audit log keyed by run ID. Its power-curve binning arithmetic is cross-checked against an independent OpenOA-style numpy implementation and a separate pandas reference on the same operational frame (0.000% mean absolute difference across all 43 bins with 6+ samples, 0 to 25 m/s; SCADA deviations from a full IEC test campaign are disclosed in `context/power-curve-crosscheck.md`).
+
+---
+
+## Documentation
+
+Start at [docs/README.md](docs/README.md) — the documentation map. The
+product docs live in `docs/` (concepts, setup, data contracts,
+methodology, research, changelog); the living architecture, code
+standards and decision record live in `context/`.
 
 ---
 
@@ -42,7 +55,7 @@ The script runs the CLI in a temporary folder with an isolated quality log, copi
 | Charting     | Matplotlib + Seaborn   | Figure generation and `.png` export           |
 | Excel export | openpyxl 3.x            | Workbook assembly, sheet writing, image embed |
 | HTML export  | base64 (stdlib)         | Self-contained single-file report generation  |
-| Web UI       | Streamlit >= 1.66       | Optional presentation-only web UI (`ui/app.py`) |
+| Forecasting  | scikit-learn + pydantic | Quantile models, chronological backtest (`forecasting/`) |
 | Testing      | pytest                  | Automated regression + AppTest UI coverage    |
 | CLI          | argparse (stdlib)      | Argument parsing (no extra dependency)        |
 
@@ -78,12 +91,6 @@ Core CLI & pipeline dependencies:
 
 ```bash
 pip install -r requirements.txt
-```
-
-Optional Streamlit web UI dependencies (kept separate so CLI and Docker installs stay lean):
-
-```bash
-pip install -r requirements-ui.txt   # or: pip install -r ui/requirements.txt
 ```
 
 **4. Add your dataset**
@@ -233,29 +240,19 @@ python main.py --file data/turbine.csv --format html   # HTML only
 python main.py --file data/turbine.csv --format both   # Excel + HTML
 ```
 
+**Add the probabilistic forecast block:**
+
+```bash
+python main.py --file data/turbine.csv --format html --forecast 24
+```
+
+`--forecast` takes the lead time in schema cadence steps (24 × 10-minute rows = 4 hours on the wind schema) and runs the chronological backtest from `forecasting/` before the report is written. The report states the skill score against persistence and says plainly when the model does not beat it.
+
 **Help:**
 
 ```bash
 python main.py --help
 ```
-
-### Run the Web UI (Streamlit)
-
-```bash
-pip install -r requirements-ui.txt
-streamlit run ui/app.py
-```
-
-The web UI is strictly a presentation layer over `pipeline.py`, `config.py`, and `narrative.py`. Sidebar controls (schema list, conditional weather CSV upload, conditional DC power scale input, and local demo option enabled only when `data/turbine.csv` exists and the `wind` schema is selected) derive dynamically from `config.SCHEMA_REGISTRY`. Each run executes inside an isolated `tempfile.TemporaryDirectory`, surfaces errors as plain-English messages without tracebacks, renders KPI cards matching the CLI/HTML report, displays dynamic tabs (`Overview`, `Anomalies`, `Data Quality`, conditional `Power Curve` / `Plant Summary`, `Charts`), and provides `.xlsx` / `.html` download buttons without modifying `output/` or `logs/data_quality.log`.
-
-### Deploy to Streamlit Community Cloud (Manual)
-
-1. Open [Streamlit Community Cloud](https://share.streamlit.io/) and create a new app pointing to `Blvckpanda/energy-data-dashboard` on branch `main`.
-2. Set **Main file path** to `ui/app.py` and **Python version** to `3.12`.
-3. Dependencies are auto-discovered by Community Cloud from `ui/requirements.txt` (next to `ui/app.py`), which pins the exact same packages as `requirements.txt` + `requirements-ui.txt` (`pandas`, `matplotlib`, `seaborn`, `openpyxl`, and `streamlit>=1.66,<2.0`). Community Cloud ignores custom filenames such as `requirements-ui.txt`, so `ui/requirements.txt` is kept in sync for Cloud deploys while `requirements-ui.txt` remains at the repo root for local/CI installs and `requirements.txt` + `Dockerfile` remain Streamlit-free. Repo-root `.streamlit/config.toml` disables usage telemetry (`gatherUsageStats = false`).
-4. **Operational notes**:
-   - **12-hour inactivity sleep**: Community Cloud puts idle public apps to sleep after 12 hours without visitors and wakes them on the next click.
-   - **Memory headroom**: Local Windows `K32GetProcessMemoryInfo` measurement on the full 50,530-row wind dataset (`data/turbine.csv`, `fmt="both"`) peaked at **346.1 MB RSS** via `AppTest` (**319.8 MB RSS** pipeline-only), well within Community Cloud's 690 MB–2.7 GB RAM limits.
 
 **Example terminal output (real `data/turbine.csv` run):**
 
@@ -363,23 +360,23 @@ visualise.py ── Trend · Scatter · Bar · Anomaly timeline → *.png
 
 ```bash
 pip install -r requirements-dev.txt
-pytest --ignore=tests/test_ui_app.py   # core pipeline suite (no Streamlit needed)
-
-# Optional UI suite (requires requirements-ui.txt)
-pip install -r requirements-ui.txt
-pytest tests/test_ui_app.py
+pytest -v
 ```
 
-198 tests (181 core tests + 17 Streamlit `AppTest` UI tests) cover schema validation (including registry integrity and Excel
+The suite covers schema validation (including registry integrity and Excel
 sheet-title limits), strict date parsing, cleaning rules, solar AC/DC
 plausibility and explicit scaling, daily energy kWh conversion, IEC-centred
 power-curve binning, operations-grade anomaly detection (power-curve
 residuals, curtailment/downtime, 6h sustained drops, inverter peer &
 irradiance residuals), narrative construction, chart generation, HTML
 escaping and both report exporters, batch mode, pipeline facade / import
-hygiene, Streamlit UI controls/parity/error handling, and end-to-end runs
-for every registered schema (all on synthetic data, no dataset required).
-In CI, the Python 3.11 and 3.12 `test` jobs stay Streamlit-free (`--ignore=tests/test_ui_app.py`), while a dedicated `ui` job on Python 3.12 installs `requirements-ui.txt` and runs `tests/test_ui_app.py`.
+hygiene, and end-to-end runs for every registered schema (all on synthetic
+data, no dataset required).
+
+`tests/forecasting/` ports the forecasting suite: boundary contracts,
+leakage-safe features, persistence and smart-persistence baselines,
+metrics, and end-to-end backtests on synthetic wind and solar_weather
+data. CI runs the whole suite on Python 3.11 and 3.12.
 
 ## Linting
 
@@ -389,10 +386,10 @@ ruff check .
 ```
 
 Ruff (E/F/W/I, line-length 100) gates CI via a dedicated lint job;
-the same command runs locally. Per-file E402 exemptions (`visualise.py`
+the same command runs locally. Per-file exemptions (`visualise.py`
 for matplotlib's Agg backend ordering, `scripts/refresh_demo.py`,
-`scripts/crosscheck_power_curve.py`, and `ui/app.py` for `sys.path`
-bootstrapping) are documented in `pyproject.toml`.
+`scripts/crosscheck_power_curve.py`, and the grouped re-export block in
+`forecasting/config.py`) are documented in `pyproject.toml`.
 
 ---
 
@@ -413,22 +410,25 @@ energy-data-dashboard/
 ├── narrative.py          # Shared narrative text generation
 ├── config.py             # All constants + SCHEMA_REGISTRY
 ├── pyproject.toml        # ruff and pytest configuration
-├── requirements.txt      # Pinned core runtime dependencies
-├── requirements-ui.txt   # Optional Streamlit UI dependencies (-r requirements.txt)
+├── requirements.txt      # Pinned core runtime dependencies (includes forecasting)
 ├── requirements-dev.txt  # Test and lint dependencies
 ├── LICENSE               # MIT
 ├── CLAUDE.md             # Canonical AI agent rules
 │
-├── ui/
-│   ├── __init__.py       # Streamlit presentation package
-│   ├── app.py            # Thin Streamlit web UI over pipeline.py & narrative.py
-│   └── requirements.txt  # Pinned Cloud dependencies (synced with requirements-ui.txt)
-├── .streamlit/
-│   └── config.toml       # Streamlit browser settings (gatherUsageStats = false)
+├── forecasting/          # Second half: probabilistic forecasting (P10/P50/P90)
+│   ├── config.py         # Derives the forecast registry from the one config.py
+│   ├── schemas.py        # Pydantic boundary contracts
+│   ├── ingest.py         # Strict parsing → canonical UTC frame
+│   ├── features.py       # Leakage-safe lags, cyclic time, circular wind
+│   ├── baselines.py      # Persistence & clear-sky smart persistence
+│   ├── models.py         # Quantile forecaster protocol + HGBR model
+│   ├── metrics.py        # nMAE, nRMSE, skill score, pinball, coverage
+│   ├── pipeline.py       # Chronological TimeSeriesSplit backtest
+│   └── cli.py            # energy-forecast entry point
 ├── scripts/
 │   ├── crosscheck_power_curve.py  # IEC power-curve parity check
 │   └── refresh_demo.py            # Regenerates + stamps docs/index.html
-├── tests/                # pytest suite (synthetic data + AppTest UI tests)
+├── tests/                # pytest suite (synthetic data; forecasting/ subdir)
 ├── data/                 # Input CSV files (gitignored)
 ├── output/               # Generated reports and charts (gitignored)
 ├── logs/                 # data_quality.log (gitignored)
@@ -442,8 +442,7 @@ energy-data-dashboard/
     ├── code-standards.md
     ├── decisions.md
     ├── power-curve-crosscheck.md
-    ├── solar-weather-ingest-plan.md
-    └── streamlit-ui-spec.md
+    └── solar-weather-ingest-plan.md
 ```
 
 ---

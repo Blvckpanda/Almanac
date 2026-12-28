@@ -66,8 +66,8 @@ the code disagree, the code wins and the docs get updated.
 1. `.venv/Scripts/python.exe -m pytest -q` — all tests green
    (198 total: 181 core + 17 `AppTest` UI tests;
    synthetic data only, no dataset needed, zero warnings).
-   (`.venv/Scripts/python.exe -m pytest -q --ignore=tests/test_ui_app.py`
-   runs the 181 core tests without requiring Streamlit.)
+   (`.venv/Scripts/python.exe -m pytest -q` runs the whole suite,
+   core plus `tests/forecasting/`.)
 2. `.venv/Scripts/python.exe -m ruff check .` — clean.
 3. No invariant in `context/architecture.md` violated.
 4. Any decision made during the change is recorded in
