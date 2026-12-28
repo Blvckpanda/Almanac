@@ -217,10 +217,20 @@ TRUST_SUBSCORE_LABELS = {
 }
 TRUST_FINDING_LIMIT = 5  # max fix-list lines shown
 
+# ── Findings Priced in Money ───────────────────────────────────────
+# Default tariff per kWh — an example, not a market claim. Pass
+# --tariff (and --currency) for your own market; the report prints the
+# currency beside every amount.
+DEFAULT_TARIFF_PER_KWH = 0.10
+DEFAULT_CURRENCY = "USD"
+CURRENCY_SYMBOLS = {"NGN": "₦", "USD": "$", "EUR": "€", "GBP": "£"}
+FINDINGS_TOP_N = 3
+FINDINGS_COST_COLUMN = "lost_cost"
+
 # ── Product Identity ───────────────────────────────────────────────
 # Shown on reports and embedded in the Proof block of every run.
 APP_NAME = "Almanac"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 # ── Canonical Forecast Column Names ────────────────────────────────
 # The forecasting half reads the same SCHEMA_REGISTRY entries below

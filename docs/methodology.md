@@ -56,6 +56,14 @@ Strategies are per-schema, chosen in `config.SCHEMA_REGISTRY[schema]["anomaly"]`
 Every finding carries `lost_energy_kwh = max(0, expected − actual) × interval_hours`,
 so over-performance never subtracts from lost energy.
 
+**Priced in money.** Each finding's lost energy is priced at the tariff
+(`--tariff`, default `config.DEFAULT_TARIFF_PER_KWH`) and printed in the
+currency (`--currency`, default `config.DEFAULT_CURRENCY`):
+`lost_cost = lost_energy_kwh × tariff`. Fault types are ranked by cost;
+the report opens with the three highest-cost findings, and the ledger
+carries the cost column. The tariff is an assumption the report states —
+it is not a market claim.
+
 **`power_curve_residual`** (wind, hydro):
 - expected power interpolated from the measured power curve when
   sufficient IEC bins exist, otherwise from the reference column;

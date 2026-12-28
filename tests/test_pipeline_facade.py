@@ -31,6 +31,7 @@ STAGE_MODULES = (
     "html_export",
     "narrative",
     "trust",
+    "findings",
 )
 ALL_ROOT_MODULES = (*STAGE_MODULES, "config", "pipeline", "main")
 
@@ -87,21 +88,22 @@ def test_invariant_7_import_graph_enforced():
     assert _imported_project_modules(PROJECT_ROOT / "config.py") == set()
     assert _imported_project_modules(PROJECT_ROOT / "narrative.py") == {"config"}
 
-    for mod in ("ingest", "clean", "analyse", "detect", "visualise", "trust"):
+    for mod in ("ingest", "clean", "analyse", "detect", "visualise", "trust", "findings"):
         deps = _imported_project_modules(PROJECT_ROOT / f"{mod}.py")
         assert deps == {"config"}, f"{mod}.py has forbidden imports: {deps}"
 
     for exporter in ("export", "html_export"):
         deps = _imported_project_modules(PROJECT_ROOT / f"{exporter}.py")
-        assert deps == {"config", "narrative"}, (
-            f"{exporter}.py must import only config and narrative, got {deps}"
+        assert deps == {"config", "narrative", "findings"}, (
+            f"{exporter}.py must import only config, narrative and findings, "
+            f"got {deps}"
         )
         assert "analyse" not in deps
 
     pipeline_deps = _imported_project_modules(PROJECT_ROOT / "pipeline.py")
     assert pipeline_deps == {
         "config", "ingest", "clean", "analyse",
-        "detect", "visualise", "export", "html_export", "trust",
+        "detect", "visualise", "export", "html_export", "trust", "findings",
     }
 
     main_deps = _imported_project_modules(PROJECT_ROOT / "main.py")

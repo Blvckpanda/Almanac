@@ -31,6 +31,7 @@ import clean
 import config
 import detect
 import export
+import findings
 import html_export
 import ingest
 import trust
@@ -272,6 +273,8 @@ def run_post_clean(
     forecast_steps: int | None = None,
     provenance: dict | None = None,
     trust: dict | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> PipelineResult:
     """
     Run the shared post-clean stages: ANALYSE → DETECT → VISUALISE → EXPORT.
@@ -353,6 +356,19 @@ def run_post_clean(
             f"Unexpected error during anomaly detection: {e}"
         ) from e
 
+    # ── PRICE THE FINDINGS ────────────────────────────────────────
+    tariff_value = (
+        config.DEFAULT_TARIFF_PER_KWH if tariff is None else float(tariff)
+    )
+    if tariff_value < 0:
+        raise SystemExit("Error: --tariff must be zero or positive.")
+    currency_value = (
+        config.DEFAULT_CURRENCY if currency is None else str(currency)
+    ).upper()
+    results["anomalies"] = findings.price_ledger(
+        results["anomalies"], tariff_value
+    )
+
     # ── FORECAST (optional) ───────────────────────────────────────
     forecast_info: dict | None = None
     if forecast_steps is not None:
@@ -423,6 +439,7 @@ def run_post_clean(
                 schema=schema,
                 log_path=log_path,
                 trust=trust,
+                currency=currency_value,
             )
             report_paths["excel"] = report_path
             emit(f"Report saved → {report_path}")
@@ -438,6 +455,8 @@ def run_post_clean(
                 forecast=forecast_info,
                 provenance=provenance,
                 trust=trust,
+                tariff=tariff_value,
+                currency=currency_value,
             )
             report_paths["html"] = html_path
             emit(f"Report saved → {html_path}")
@@ -468,6 +487,8 @@ def run_from_frames(
     log: Callable[[str], None] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
     forecast_steps: int | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> PipelineResult:
     """
     Run the full pipeline starting from in-memory DataFrame(s).
@@ -558,6 +579,8 @@ def run_from_frames(
         forecast_steps=forecast_steps,
         provenance=provenance,
         trust=trust_result,
+        tariff=tariff,
+        currency=currency,
     )
 
 
@@ -573,6 +596,8 @@ def run_from_paths(
     log: Callable[[str], None] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
     forecast_steps: int | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> PipelineResult:
     """
     Run the full pipeline starting from CSV file path(s).
@@ -676,6 +701,8 @@ def run_from_paths(
         forecast_steps=forecast_steps,
         provenance=provenance,
         trust=trust_result,
+        tariff=tariff,
+        currency=currency,
     )
 
 
@@ -690,6 +717,8 @@ def run_batch(
     log: Callable[[str], None] | None = None,
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
     forecast_steps: int | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> PipelineResult:
     """
     Run the pipeline on all .csv files in a folder and export one
@@ -826,4 +855,6 @@ def run_batch(
         forecast_steps=forecast_steps,
         provenance=provenance,
         trust=trust_result,
+        tariff=tariff,
+        currency=currency,
     )

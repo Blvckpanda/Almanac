@@ -3,6 +3,28 @@
 Version history of the product. `APP_VERSION` in `config.py` is the
 machine-readable twin of the latest entry here.
 
+## 2.2.0 — Findings priced in money (2026-12-30)
+
+**Added**
+- `findings.py`: prices the anomaly ledger — `lost_cost = lost_energy_kwh
+  × tariff` — ranks fault types by cost, totals what the period cost, and
+  formats money with the currency symbol (or the code when unknown).
+- `--tariff PER_KWH` and `--currency CODE` flags with defaults from
+  `config.py` (`DEFAULT_TARIFF_PER_KWH = 0.10`, `DEFAULT_CURRENCY = "USD"`).
+- The HTML report opens with a **"Fix these three this week"** box: the
+  three highest-cost findings, priced, with the tariff stated.
+- The HTML fault-breakdown table gains a **Lost Cost (currency)** column
+  and a cost total.
+- The Excel Summary sheet gains a **Top Findings by Cost** block, and the
+  Anomaly Report sheet gains a **Lost Cost (currency)** column.
+- `tests/test_findings.py`.
+
+**Changed**
+- `pipeline.run_post_clean` prices `results["anomalies"]` before export;
+  `export.export` and `html_export.export_html` accept `currency=`
+  (`export_html` also takes `tariff=`).
+- The export import contract is now `config`, `narrative` and `findings`.
+
 ## 2.1.0 — Data Trust grade (2026-12-30)
 
 **Added**

@@ -26,6 +26,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils.dataframe import dataframe_to_rows
 
 import config
+import findings
 import narrative
 
 
@@ -61,6 +62,7 @@ def export(
     schema: str,
     log_path: Path | None = None,
     trust: dict | None = None,
+    currency: str | None = None,
 ) -> Path:
     """
     Assemble and save the multi-sheet Excel report.
@@ -99,7 +101,7 @@ def export(
     # Add sheets in required order
     _write_summary(
         wb.create_sheet("Summary"), results, clean_df, cfg, run_ids, schema,
-        trust=trust,
+        trust=trust, currency=currency,
     )
     _write_dataframe(
         wb.create_sheet("Clean Data"),
@@ -125,7 +127,10 @@ def export(
             results["power_curve"], cfg,
         )
     _write_charts(wb.create_sheet("Charts"), chart_paths, cfg)
-    _write_anomalies(wb.create_sheet("Anomaly Report"), results["anomalies"], cfg)
+    _write_anomalies(
+        wb.create_sheet("Anomaly Report"), results["anomalies"], cfg,
+        currency=currency,
+    )
     _write_quality_log(
         wb.create_sheet("Data Quality Log"), run_ids, log_path=log_path
     )
@@ -160,6 +165,7 @@ def _write_summary(
     ws, results: dict, clean_df: pd.DataFrame, cfg: dict,
     run_ids: list[str], schema: str,
     trust: dict | None = None,
+    currency: str | None = None,
 ) -> None:
     """
     Write the Summary sheet with narrative paragraph and statistics table.
@@ -223,6 +229,41 @@ def _write_summary(
                 value=trust["subscores"][key],
             )
         _style_header_row(ws, row_num=base, col_count=2)
+
+    # ── Component 4: Top findings by cost (priced ledger)
+    cursor = 5 + len(stats_table) + 2
+    if trust is not None:
+        cursor += len(config.TRUST_SUBSCORE_LABELS) + 3
+    anomalies_df = results.get("anomalies")
+    if (
+        anomalies_df is not None
+        and config.FINDINGS_COST_COLUMN in getattr(anomalies_df, "columns", [])
+        and not anomalies_df.empty
+    ):
+        currency_code = (currency or config.DEFAULT_CURRENCY).upper()
+        ws.cell(row=cursor, column=1, value="Top Findings by Cost")
+        ws.cell(
+            row=cursor,
+            column=2,
+            value=findings.format_money(
+                findings.total_cost(anomalies_df), currency_code
+            ),
+        )
+        _style_header_row(ws, row_num=cursor, col_count=2)
+        for offset, item in enumerate(findings.top_findings(anomalies_df), 1):
+            ws.cell(
+                row=cursor + offset,
+                column=1,
+                value=(
+                    f"{offset}. {item['label']} — "
+                    f"{item['intervals']:,} intervals"
+                ),
+            )
+            ws.cell(
+                row=cursor + offset,
+                column=2,
+                value=findings.format_money(item["cost"], currency_code),
+            )
 
 
 def _write_dataframe(
@@ -406,7 +447,9 @@ def _write_charts(ws, chart_paths: list[Path], cfg: dict) -> None:
         ws.add_image(img, img_anchor)
 
 
-def _write_anomalies(ws, anomalies_df: pd.DataFrame, cfg: dict) -> None:
+def _write_anomalies(
+    ws, anomalies_df: pd.DataFrame, cfg: dict, currency: str | None = None
+) -> None:
     """
     Write the anomaly report to the Anomaly Report sheet with
     plain-English headers and fault category labels.
@@ -415,6 +458,7 @@ def _write_anomalies(ws, anomalies_df: pd.DataFrame, cfg: dict) -> None:
         ws: openpyxl Worksheet
         anomalies_df (pd.DataFrame): output of detect.detect()
         cfg (dict): schema config from config.SCHEMA_REGISTRY
+        currency (str | None): currency code for the lost-cost column
 
     Returns:
         None
@@ -423,6 +467,9 @@ def _write_anomalies(ws, anomalies_df: pd.DataFrame, cfg: dict) -> None:
         - anomalies_df follows detect.detect() output columns
     """
     headers = narrative.anomaly_table_headers(cfg)
+    if config.FINDINGS_COST_COLUMN in anomalies_df.columns:
+        currency_code = (currency or config.DEFAULT_CURRENCY).upper()
+        headers[config.FINDINGS_COST_COLUMN] = f"Lost Cost ({currency_code})"
 
     display_df = anomalies_df.copy()
     if "anomaly_type" in display_df.columns and not display_df.empty:

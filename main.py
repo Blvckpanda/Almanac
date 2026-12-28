@@ -160,6 +160,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
              "wind schema = 4 hours) and add the Forecast block to the HTML "
              "report. Forecastable schemas: wind, solar, solar_weather.",
     )
+    parser.add_argument(
+        "--tariff",
+        type=float,
+        default=config.DEFAULT_TARIFF_PER_KWH,
+        metavar="PER_KWH",
+        help="Tariff used to price estimated lost energy, in currency per "
+             f"kWh (default: {config.DEFAULT_TARIFF_PER_KWH}).",
+    )
+    parser.add_argument(
+        "--currency",
+        default=config.DEFAULT_CURRENCY,
+        metavar="CODE",
+        help="Currency code printed beside every cost "
+             f"(default: {config.DEFAULT_CURRENCY}).",
+    )
     return parser.parse_args(argv)
 
 
@@ -172,6 +187,8 @@ def run_single(
     dc_scale: float = 1.0,
     log_path: Path | None = None,
     forecast_steps: int | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> None:
     """
     Run the full pipeline on a single CSV file via pipeline.run_from_paths().
@@ -206,6 +223,8 @@ def run_single(
         log=print,
         on_analyse=_print_analyse_previews,
         forecast_steps=forecast_steps,
+        tariff=tariff,
+        currency=currency,
     )
 
 
@@ -217,6 +236,8 @@ def run_batch(
     dc_scale: float = 1.0,
     log_path: Path | None = None,
     forecast_steps: int | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> None:
     """
     Run the pipeline on all .csv files in a folder via pipeline.run_batch().
@@ -249,6 +270,8 @@ def run_batch(
         log=print,
         on_analyse=_print_analyse_previews,
         forecast_steps=forecast_steps,
+        tariff=tariff,
+        currency=currency,
     )
 
 
@@ -319,6 +342,8 @@ def main() -> None:
                 dc_scale=args.dc_scale,
                 log_path=args.log_path,
                 forecast_steps=args.forecast,
+                tariff=args.tariff,
+                currency=args.currency,
             )
         else:
             run_batch(
@@ -326,6 +351,8 @@ def main() -> None:
                 dc_scale=args.dc_scale,
                 log_path=args.log_path,
                 forecast_steps=args.forecast,
+                tariff=args.tariff,
+                currency=args.currency,
             )
     except SystemExit:
         raise

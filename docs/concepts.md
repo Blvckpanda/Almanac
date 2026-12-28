@@ -42,7 +42,8 @@ Every HTML report is built around five blocks, in this order:
    the raw upload before any cleaning.
 2. **Performance** — what the plant produced against what it should have.
 3. **Findings** — every anomaly as a row: what, when, estimated lost
-   energy, and what to do about it.
+   energy, and what it cost at the tariff you set. Ranked by cost, with
+   the three most expensive findings called out at the top of the report.
 4. **Forecast** — P10/P50/P90 quantile forecasts and an honest verdict
    against the persistence baseline. Present when `--forecast` is passed.
 5. **Proof** — tool version, dataset fingerprint, run ID: enough for a

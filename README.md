@@ -248,6 +248,14 @@ python main.py --file data/turbine.csv --format html --forecast 24
 
 `--forecast` takes the lead time in schema cadence steps (24 × 10-minute rows = 4 hours on the wind schema) and runs the chronological backtest from `forecasting/` before the report is written. The report states the skill score against persistence and says plainly when the model does not beat it.
 
+**Price the findings in your own currency:**
+
+```bash
+python main.py --file data/turbine.csv --format html --tariff 0.10 --currency USD
+```
+
+Every finding's estimated lost energy is priced at `--tariff` currency per kWh (defaults live in `config.py`) and ranked by cost; the report opens with the three most expensive findings.
+
 **Help:**
 
 ```bash

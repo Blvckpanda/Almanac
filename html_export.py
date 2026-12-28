@@ -23,6 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 import config
+import findings
 import narrative
 
 
@@ -42,6 +43,8 @@ def export_html(
     forecast: dict | None = None,
     provenance: dict | None = None,
     trust: dict | None = None,
+    tariff: float | None = None,
+    currency: str | None = None,
 ) -> Path:
     """
     Generate and save the self-contained HTML report.
@@ -67,9 +70,14 @@ def export_html(
         - All paths in chart_paths exist on disk
     """
     cfg = config.SCHEMA_REGISTRY[schema]
+    currency_code = (currency or config.DEFAULT_CURRENCY).upper()
+    tariff_value = (
+        config.DEFAULT_TARIFF_PER_KWH if tariff is None else float(tariff)
+    )
     narrative_text = narrative.build_narrative(results, clean_df, schema)
     stats_html = _render_stats_cards(results, clean_df, cfg, run_ids)
-    anomaly_html = _render_anomaly_summary(results)
+    anomaly_html = _render_anomaly_summary(results, currency_code)
+    fix_html = _render_fix_first(results, tariff_value, currency_code)
     quality_html = _render_quality_note(run_ids, log_path=log_path)
     has_power_curve = "power_curve" in results
     has_plant_summary = "plant_summary" in results
@@ -99,6 +107,7 @@ def export_html(
             _render_trust_scorecard(trust)
             if trust else _render_trust_placeholder()
         ),
+        fix_html=fix_html,
         forecast_html=_render_forecast_section(forecast, cfg) if forecast else "",
         proof_html=_render_proof_block(provenance, run_ids),
     )
@@ -282,13 +291,15 @@ def _render_nav(has_power_curve: bool, has_plant_summary: bool = False) -> str:
     return f'<nav class="section-nav">{items}</nav>'
 
 
-def _render_anomaly_summary(results: dict) -> str:
+def _render_anomaly_summary(results: dict, currency: str | None = None) -> str:
     """
     Build a structured HTML fault-breakdown table and summary for
     detected anomalies.
 
     Parameters:
         results (dict): must contain 'anomalies' key from detect.detect()
+        currency (str | None): currency code for the lost-cost column
+            (default from config)
 
     Returns:
         str: HTML snippet with summary paragraph and fault-breakdown
@@ -304,6 +315,10 @@ def _render_anomaly_summary(results: dict) -> str:
     if total == 0:
         return "<p>No anomalies were flagged during this period.</p>"
 
+    currency_code = (currency or config.DEFAULT_CURRENCY).upper()
+    costs = findings.cost_by_type(results.get("anomalies"))
+    has_cost = bool(costs)
+
     lost_str = narrative.format_lost_energy(total_lost_kwh)
     noun = "anomaly" if total == 1 else "anomalies"
     summary_p = (
@@ -314,13 +329,29 @@ def _render_anomaly_summary(results: dict) -> str:
     header_cells = "".join(
         f"<th>{_esc(col)}</th>" for col in breakdown_df.columns
     )
-    rows_html = "".join(
-        f"<tr><td>{_esc(row['Fault Type'])}</td>"
-        f"<td>{int(row['Intervals Flagged']):,}</td>"
-        f"<td>{float(row['Share (%)']):.1f}%</td>"
-        f"<td>{float(row['Mean Deviation (kW)']):+,.1f}</td>"
-        f"<td>{float(row['Estimated Lost Energy (kWh)']):,.1f}</td></tr>"
-        for _, row in breakdown_df.iterrows()
+    if has_cost:
+        header_cells += f"<th>Lost Cost ({_esc(currency_code)})</th>"
+    row_list: list[str] = []
+    for _, row in breakdown_df.iterrows():
+        cost_cell = ""
+        if has_cost:
+            amount = costs.get(row["Fault Type"], 0.0)
+            cost_cell = (
+                f"<td>{_esc(findings.format_money(amount, currency_code))}</td>"
+            )
+        row_list.append(
+            f"<tr><td>{_esc(row['Fault Type'])}</td>"
+            f"<td>{int(row['Intervals Flagged']):,}</td>"
+            f"<td>{float(row['Share (%)']):.1f}%</td>"
+            f"<td>{float(row['Mean Deviation (kW)']):+,.1f}</td>"
+            f"<td>{float(row['Estimated Lost Energy (kWh)']):,.1f}</td>"
+            f"{cost_cell}</tr>"
+        )
+    rows_html = "".join(row_list)
+    total_cost_cell = (
+        f"<th>{_esc(findings.format_money(sum(costs.values()), currency_code))}</th>"
+        if has_cost
+        else ""
     )
     return (
         f"{summary_p}"
@@ -334,9 +365,44 @@ def _render_anomaly_summary(results: dict) -> str:
         "<th>100.0%</th>"
         "<th>—</th>"
         f"<th>{total_lost_kwh:,.1f}</th>"
+        f"{total_cost_cell}"
         "</tr></tfoot>"
         "</table>"
         "</div>"
+    )
+
+
+def _render_fix_first(results: dict, tariff: float, currency: str) -> str:
+    """
+    Build the report-cover box: the three highest-cost findings.
+
+    Parameters:
+        results (dict): analysis results; 'anomalies' is the priced ledger
+        tariff (float): money per kWh used in the pricing
+        currency (str): currency code
+
+    Returns:
+        str: HTML block, or "" when there are no priced findings
+    """
+    top = findings.top_findings(results.get("anomalies"))
+    if not top:
+        return ""
+    items = "".join(
+        f"<li><strong>{_esc(item['label'])}</strong> — "
+        f"{item['intervals']:,} intervals, "
+        f"{item['lost_kwh']:,.1f} kWh, "
+        f"<strong>{_esc(findings.format_money(item['cost'], currency))}</strong></li>"
+        for item in top
+    )
+    return (
+        '<section id="fix-first">'
+        '<div class="callout">'
+        "<h2>Fix these three this week</h2>"
+        f"<ol>{items}</ol>"
+        f"<p>Priced at {_esc(currency)} {tariff:,.2f} per kWh "
+        "(set it with --tariff).</p>"
+        "</div>"
+        "</section>"
     )
 
 
@@ -497,6 +563,7 @@ def _build_html(
     chart_titles: list[str],
     schema: str,
     trust_html: str = "",
+    fix_html: str = "",
     forecast_html: str = "",
     proof_html: str = "",
 ) -> str:
@@ -613,6 +680,8 @@ def _build_html(
   {hero_html}
   {nav_html}
   <p id="summary" class="narrative">{safe_narrative}</p>
+
+  {fix_html}
 
   {trust_html}
 
