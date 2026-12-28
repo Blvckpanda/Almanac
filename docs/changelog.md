@@ -3,6 +3,32 @@
 Version history of the product. `APP_VERSION` in `config.py` is the
 machine-readable twin of the latest entry here.
 
+## 2.5.0 — Verifiable, shareable report (2026-12-30)
+
+**Added**
+- Report fingerprint: `report_fingerprint(dataset_fp, params)` hashes
+  the dataset fingerprint with the run's parameters (schema, dc_scale,
+  tariff, currency, forecast steps). The Proof block now carries the
+  parameters, the report fingerprint, the run timestamp and a
+  machine-readable `application/json` payload (`id="almanac-proof"`).
+- `python main.py --verify REPORT.html --file INPUT.csv --schema wind
+  [--tariff … --currency … --forecast …]`: recomputes the dataset
+  fingerprint and the report fingerprint from the inputs and parameters
+  and exits 0 (`VERIFIED`) or 1 (`MISMATCH` with the differences).
+- Method note appendix in the HTML report: how the Trust grade,
+  performance, findings and forecast are computed, with their sources.
+- The Excel Summary sheet gains a **Proof** block (tool, dataset and
+  report fingerprints, generated-at).
+- Print stylesheet for clean PDF output: A4 page margins, table headers
+  repeat across pages, rows and KPI cards do not split.
+- `tests/test_verify.py`.
+
+**Changed**
+- `pipeline.run_from_paths` records parameters, timestamp and report
+  fingerprint in the provenance passed to both exporters;
+  `export.export` accepts `provenance=`.
+- The demo-freshness comparison ignores the volatile proof lines.
+
 ## 2.4.0 — Fleet roll-up (2026-12-30)
 
 **Added**

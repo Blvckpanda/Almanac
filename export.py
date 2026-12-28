@@ -63,6 +63,7 @@ def export(
     log_path: Path | None = None,
     trust: dict | None = None,
     currency: str | None = None,
+    provenance: dict | None = None,
 ) -> Path:
     """
     Assemble and save the multi-sheet Excel report.
@@ -101,7 +102,7 @@ def export(
     # Add sheets in required order
     _write_summary(
         wb.create_sheet("Summary"), results, clean_df, cfg, run_ids, schema,
-        trust=trust, currency=currency,
+        trust=trust, currency=currency, provenance=provenance,
     )
     _write_dataframe(
         wb.create_sheet("Clean Data"),
@@ -166,6 +167,7 @@ def _write_summary(
     run_ids: list[str], schema: str,
     trust: dict | None = None,
     currency: str | None = None,
+    provenance: dict | None = None,
 ) -> None:
     """
     Write the Summary sheet with narrative paragraph and statistics table.
@@ -264,6 +266,36 @@ def _write_summary(
                 column=2,
                 value=findings.format_money(item["cost"], currency_code),
             )
+        cursor += len(findings.top_findings(anomalies_df)) + 3
+
+    # ── Component 5: Proof (provenance)
+    if provenance is not None:
+        ws.cell(row=cursor, column=1, value="Proof")
+        ws.cell(
+            row=cursor, column=2,
+            value=provenance.get("report_fingerprint", ""),
+        )
+        _style_header_row(ws, row_num=cursor, col_count=2)
+        proof_rows = [
+            (
+                "Tool",
+                f"{provenance.get('app', config.APP_NAME)} "
+                f"{provenance.get('version', config.APP_VERSION)}",
+            ),
+            (
+                "Dataset fingerprint",
+                provenance.get("dataset_fingerprint")
+                or "n/a (in-memory input)",
+            ),
+            (
+                "Report fingerprint",
+                provenance.get("report_fingerprint", ""),
+            ),
+            ("Generated at", provenance.get("generated_at", "")),
+        ]
+        for offset, (label, value) in enumerate(proof_rows, start=1):
+            ws.cell(row=cursor + offset, column=1, value=label)
+            ws.cell(row=cursor + offset, column=2, value=value)
 
 
 def _write_dataframe(

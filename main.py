@@ -175,6 +175,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Currency code printed beside every cost "
              f"(default: {config.DEFAULT_CURRENCY}).",
     )
+    parser.add_argument(
+        "--verify",
+        type=Path,
+        metavar="REPORT",
+        default=None,
+        help="Verify an HTML report's Proof fingerprint against the inputs "
+             "and parameters given on the same command line, then exit.",
+    )
     return parser.parse_args(argv)
 
 
@@ -322,6 +330,27 @@ def main() -> None:
     _configure_stdio()
     try:
         args = parse_args()
+
+        if args.verify is not None:
+            if not args.file:
+                sys.exit("Error: --verify needs the --file the report was made from.")
+            ok, issues = pipeline.verify_report(
+                args.verify,
+                args.file,
+                args.schema,
+                weather_file=args.weather_file,
+                dc_scale=args.dc_scale,
+                tariff=args.tariff,
+                currency=args.currency,
+                forecast_steps=args.forecast,
+            )
+            if ok:
+                print("VERIFIED — the report matches these inputs and parameters.")
+                sys.exit(0)
+            print("MISMATCH — the report does not match these inputs:")
+            for issue in issues:
+                print(f"  - {issue}")
+            sys.exit(1)
 
         if args.file and args.folder:
             sys.exit("Error: Provide either --file or --folder, not both.")

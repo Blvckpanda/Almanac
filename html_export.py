@@ -17,6 +17,7 @@ Side effect: writes one .html file to the output directory.
 import base64
 import csv
 import html as html_lib
+import json
 from datetime import date
 from pathlib import Path
 
@@ -113,6 +114,7 @@ def export_html(
         ),
         fix_html=fix_html,
         fleet_html=fleet_html,
+        method_html=_render_method_note(cfg),
         forecast_html=_render_forecast_section(forecast, cfg) if forecast else "",
         proof_html=_render_proof_block(provenance, run_ids),
     )
@@ -570,6 +572,7 @@ def _build_html(
     trust_html: str = "",
     fix_html: str = "",
     fleet_html: str = "",
+    method_html: str = "",
     forecast_html: str = "",
     proof_html: str = "",
 ) -> str:
@@ -669,6 +672,9 @@ def _build_html(
   .chart img {{ max-width: 100%; border-radius: 8px; display: block; }}
   footer {{ margin-top: 50px; font-size: 0.85em; color: var(--muted);
           text-align: center; }}
+  @page {{ size: A4; margin: 14mm; }}
+  tr, .kpi {{ page-break-inside: avoid; }}
+  thead {{ display: table-header-group; }}
   @media print {{
     nav.section-nav {{ display: none; }}
     body {{ background: #FFFFFF; margin: 0; }}
@@ -710,6 +716,8 @@ def _build_html(
 
   <h2 id="charts">Charts</h2>
   {charts_html}
+
+  {method_html}
 
   {proof_html}
 
@@ -802,10 +810,13 @@ def _render_forecast_section(forecast: dict, cfg: dict) -> str:
 
 def _render_proof_block(provenance: dict | None, run_ids: list[str] | None) -> str:
     """
-    Build the Proof section: tool version, dataset fingerprint, run IDs.
+    Build the Proof section: tool version, fingerprints, parameters,
+    run timestamp, run IDs, and the machine-readable proof payload the
+    --verify command reads.
 
     Parameters:
-        provenance (dict | None): {'app', 'version', 'dataset_fingerprint'}
+        provenance (dict | None): {'app', 'version', 'dataset_fingerprint',
+            'parameters', 'report_fingerprint', 'generated_at'}
         run_ids (list[str] | None): quality-log UUIDs for this run
 
     Returns:
@@ -813,6 +824,8 @@ def _render_proof_block(provenance: dict | None, run_ids: list[str] | None) -> s
     """
     info = provenance or {}
     run_text = ", ".join(run_ids) if run_ids else "n/a"
+    params = info.get("parameters") or {}
+    param_text = ", ".join(f"{key}={value}" for key, value in params.items())
     rows = [
         (
             "Tool",
@@ -823,16 +836,101 @@ def _render_proof_block(provenance: dict | None, run_ids: list[str] | None) -> s
             "Dataset fingerprint",
             info.get("dataset_fingerprint") or "n/a (in-memory input)",
         ),
+        ("Parameters", param_text or "n/a"),
+        ("Report fingerprint", info.get("report_fingerprint") or "n/a"),
+        ("Generated at", info.get("generated_at") or "n/a"),
         ("Run ID(s)", run_text),
     ]
     body = "".join(
         f"<tr><td>{_esc(label)}</td><td>{_esc(value)}</td></tr>"
         for label, value in rows
     )
+    proof_html = ""
+    if provenance:
+        payload = json.dumps(
+            {
+                "dataset_fingerprint": info.get("dataset_fingerprint"),
+                "parameters": params,
+                "report_fingerprint": info.get("report_fingerprint"),
+            },
+            sort_keys=True,
+        ).replace("<", "\\u003c")
+        proof_html = (
+            f'<script type="application/json" id="almanac-proof">'
+            f"{payload}</script>"
+        )
     return (
         '<section id="proof">'
         "<h2>Proof</h2>"
         f'<div class="table-wrap"><table>{body}</table></div>'
+        "<p>Re-check this report with <code>python main.py --verify "
+        "REPORT.html --file INPUT.csv --schema SCHEMA</code>.</p>"
+        f"{proof_html}"
+        "</section>"
+    )
+
+
+def _render_method_note(cfg: dict) -> str:
+    """
+    Build the Method note appendix: how each number is produced, with
+    its source, in plain English.
+
+    Parameters:
+        cfg (dict): schema config from config.SCHEMA_REGISTRY
+
+    Returns:
+        str: Method section HTML block
+    """
+    weights = ", ".join(
+        f"{config.TRUST_SUBSCORE_LABELS[key]} {config.TRUST_WEIGHTS[key]:.0%}"
+        for key in config.TRUST_WEIGHTS
+    )
+    strategy = cfg.get("anomaly", {}).get("strategy", "n/a")
+    notes = [
+        (
+            "Data Trust grade",
+            "Computed over the raw upload before cleaning: completeness "
+            "(share of non-empty cells in the schema contract), timestamp "
+            "integrity (share of timestamps that parse under the registered "
+            "format × share of the expected cadence grid), sensor "
+            "plausibility (values inside the registry bounds) and duplicates. "
+            f"Weights: {weights}. Grade bounds live in config.TRUST_GRADE_BOUNDS.",
+        ),
+        (
+            "Performance",
+            "Energy is power × interval hours. The efficiency ratio is actual "
+            "÷ reference on operational rows. "
+            + (cfg.get("methodology_note") or ""),
+        ),
+        (
+            "Findings",
+            f"Anomaly strategy '{strategy}' — thresholds, rolling windows and "
+            "peer rules live in config.SCHEMA_REGISTRY[schema]['anomaly'] and "
+            "the ANOMALY_* constants. Lost energy is max(0, expected − "
+            "actual) × interval hours; its cost is lost kWh × the tariff "
+            "shown in the Proof block.",
+        ),
+        (
+            "Forecast",
+            "Backtest only: chronological TimeSeriesSplit with a purge gap "
+            "equal to the horizon, lags and rolling features shifted by at "
+            "least the horizon, P10/P50/P90 quantiles clipped to physical "
+            "bounds, skill scored against persistence (wind) or clear-sky "
+            "smart persistence (solar).",
+        ),
+        (
+            "Sources",
+            "IEC 61400-12-1:2022 (wind power curve), IEC 61724-1/61724-3 "
+            "(PV performance monitoring), NREL OpenOA and pvlib-python.",
+        ),
+    ]
+    blocks = "".join(
+        f"<h3>{_esc(title)}</h3><p>{_esc(text)}</p>" for title, text in notes
+    )
+    return (
+        '<section id="method">'
+        "<h2>Method note</h2>"
+        f"{blocks}"
         "</section>"
     )
 

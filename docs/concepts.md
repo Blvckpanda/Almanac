@@ -46,9 +46,12 @@ Every HTML report is built around five blocks, in this order:
    the three most expensive findings called out at the top of the report.
 4. **Forecast** — P10/P50/P90 quantile forecasts and an honest verdict
    against the persistence baseline. Present when `--forecast` is passed.
-5. **Proof** — tool version, dataset fingerprint, run ID: enough for a
-   third party to tie the report to the exact data and version that
-   produced it.
+5. **Proof** — tool version, dataset and report fingerprints, run
+   parameters, run timestamp, run ID: enough for a third party to tie the
+   report to the exact data and version that produced it, and to re-check
+   it with `python main.py --verify REPORT.html --file INPUT.csv
+   --schema …`. A **Method note** appendix explains every calculation and
+   its source, and the report prints cleanly to PDF.
 
 A `--folder` batch run adds a **Fleet** block: one card per plant, the
 portfolio totals and the ranking by lost kWh per MW of observed peak —

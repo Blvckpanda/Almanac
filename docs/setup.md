@@ -47,6 +47,7 @@ append-only `logs/data_quality.log`. Same-day runs never overwrite.
 | `--forecast STEPS` | Run the probabilistic backtest at this horizon (in cadence steps) and add the Forecast block |
 | `--tariff PER_KWH` | Money per kWh used to price estimated lost energy (default from `config.py`) |
 | `--currency CODE` | Currency code printed beside every cost (default from `config.py`) |
+| `--verify REPORT.html` | Check a report's Proof fingerprint against the `--file` and parameters given |
 | `--format excel\|html\|both` | Which report(s) to write (default `excel`) |
 | `--output DIR` | Where reports and charts go (default `output/`) |
 | `--log-path PATH` | Override the quality log path |

@@ -19,9 +19,11 @@ main.py pass log=print to stream progress to the terminal.
 """
 
 import hashlib
+import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -89,6 +91,96 @@ def dataset_fingerprint(paths: list[Path]) -> str:
     for path in paths:
         digest.update(Path(path).read_bytes())
     return "sha256:" + digest.hexdigest()[:16]
+
+
+def report_fingerprint(dataset_fp: str | None, params: dict) -> str:
+    """
+    Return the report fingerprint: dataset fingerprint plus parameters.
+
+    Parameters:
+        dataset_fp (str | None): dataset fingerprint string
+        params (dict): the parameters that shaped the run
+
+    Returns:
+        str: "sha256:" + first 16 hex characters of the canonical JSON hash
+    """
+    payload = json.dumps(
+        {"dataset": dataset_fp, "params": params}, sort_keys=True
+    )
+    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def verify_report(
+    report_path: Path,
+    file_path: Path,
+    schema: str,
+    weather_file: Path | None = None,
+    dc_scale: float = 1.0,
+    tariff: float | None = None,
+    currency: str | None = None,
+    forecast_steps: int | None = None,
+) -> tuple[bool, list[str]]:
+    """
+    Recompute a report's fingerprint from the inputs and check it.
+
+    Parameters:
+        report_path (Path): the HTML report carrying the proof block
+        file_path (Path): the primary SCADA CSV used for the report
+        schema (str): schema name used for the report
+        weather_file (Path | None): weather CSV when the schema needs one
+        dc_scale (float): explicit DC multiplier used
+        tariff (float | None): tariff used (defaults to config)
+        currency (str | None): currency code used (defaults to config)
+        forecast_steps (int | None): forecast horizon used, if any
+
+    Returns:
+        tuple[bool, list[str]]: (verified, list of plain-English issues)
+
+    Assumptions:
+        - report_path is a report produced by this pipeline version.
+    """
+    text = Path(report_path).read_text(encoding="utf-8")
+    marker = 'id="almanac-proof">'
+    issues: list[str] = []
+    if marker not in text:
+        return False, ["No proof block found in the report."]
+    raw = text.split(marker, 1)[1].split("</script>", 1)[0]
+    try:
+        proof = json.loads(raw)
+    except json.JSONDecodeError:
+        return False, ["The proof block is not valid JSON."]
+
+    paths = [Path(file_path)]
+    if weather_file is not None:
+        paths.append(Path(weather_file))
+    dataset_fp = dataset_fingerprint(paths)
+    params = {
+        "schema": schema,
+        "dc_scale": float(dc_scale),
+        "tariff": round(
+            float(config.DEFAULT_TARIFF_PER_KWH if tariff is None else tariff), 4
+        ),
+        "currency": (
+            config.DEFAULT_CURRENCY if currency is None else currency
+        ).upper(),
+        "forecast_steps": forecast_steps,
+    }
+    if proof.get("dataset_fingerprint") != dataset_fp:
+        issues.append(
+            f"Dataset fingerprint differs: report {proof.get('dataset_fingerprint')}"
+            f" vs recomputed {dataset_fp}"
+        )
+    if proof.get("parameters") != params:
+        issues.append(
+            f"Parameters differ: report {proof.get('parameters')} vs {params}"
+        )
+    recomputed = report_fingerprint(dataset_fp, params)
+    if proof.get("report_fingerprint") != recomputed:
+        issues.append(
+            f"Report fingerprint differs: report {proof.get('report_fingerprint')}"
+            f" vs recomputed {recomputed}"
+        )
+    return (not issues), issues
 
 
 def _make_emitter(
@@ -445,6 +537,7 @@ def run_post_clean(
                 log_path=log_path,
                 trust=trust,
                 currency=currency_value,
+                provenance=provenance,
             )
             report_paths["excel"] = report_path
             emit(f"Report saved → {report_path}")
@@ -647,10 +740,24 @@ def run_from_paths(
         fingerprint: str | None = dataset_fingerprint(fingerprint_paths)
     except OSError:
         fingerprint = None
+    params = {
+        "schema": schema,
+        "dc_scale": float(dc_scale),
+        "tariff": round(
+            float(config.DEFAULT_TARIFF_PER_KWH if tariff is None else tariff), 4
+        ),
+        "currency": (
+            config.DEFAULT_CURRENCY if currency is None else currency
+        ).upper(),
+        "forecast_steps": forecast_steps,
+    }
     provenance: dict = {
         "app": config.APP_NAME,
         "version": config.APP_VERSION,
         "dataset_fingerprint": fingerprint,
+        "parameters": params,
+        "report_fingerprint": report_fingerprint(fingerprint, params),
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
     messages: list[str] = []

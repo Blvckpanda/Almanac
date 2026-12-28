@@ -230,7 +230,7 @@ FINDINGS_COST_COLUMN = "lost_cost"
 # ── Product Identity ───────────────────────────────────────────────
 # Shown on reports and embedded in the Proof block of every run.
 APP_NAME = "Almanac"
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 
 # ── Canonical Forecast Column Names ────────────────────────────────
 # The forecasting half reads the same SCHEMA_REGISTRY entries below
