@@ -3,6 +3,26 @@
 Version history of the product. `APP_VERSION` in `config.py` is the
 machine-readable twin of the latest entry here.
 
+## 2.3.0 — Published forecast benchmark (2026-12-30)
+
+**Added**
+- `scripts/run_forecast_benchmark.py`: runs the chronological backtest on
+  the committed public datasets — Kaggle wind SCADA (`data/turbine.csv`)
+  at 1 h, 6 h and 24 h, and Kaggle solar Plant 1 with its weather sensors
+  (`Plant_1_Generation_Data.csv` + `Plant_1_Weather_Sensor_Data.csv`) at
+  the same three horizons — and writes `docs/forecast-benchmark.md` and
+  its machine-readable twin `docs/forecast-benchmark.json` (nMAE, nRMSE,
+  skill vs persistence, pinball P10/P50/P90, P10–P90 coverage, gate
+  verdict per horizon).
+- `.github/workflows/forecast-benchmark.yml`: recomputes the benchmark on
+  a push to main and commits the refreshed table; on a pull request it
+  fails when the table is stale or when skill regressed against the
+  committed numbers.
+- `tests/test_forecast_benchmark.py` for the formatting, gate-verdict,
+  Markdown and regression-detection helpers.
+- Solar Plant 1 generation and weather CSVs committed under `data/`
+  alongside the wind demo dataset (`.gitignore` exceptions).
+
 ## 2.2.0 — Findings priced in money (2026-12-30)
 
 **Added**

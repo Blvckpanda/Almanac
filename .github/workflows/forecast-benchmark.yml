@@ -1,0 +1,68 @@
+name: Forecast benchmark
+
+# docs/forecast-benchmark.* is the committed evidence behind every
+# forecast claim. CI recomputes it from the committed public datasets:
+# on a push to main that touches forecasting code it regenerates the
+# table and commits it back; on a pull request it fails when the table
+# is stale or when skill regressed against the committed numbers.
+
+on:
+  push:
+    branches: [main]
+    paths: &benchmark_paths
+      - "forecasting/**"
+      - "scripts/run_forecast_benchmark.py"
+      - "data/*.csv"
+      - ".github/workflows/forecast-benchmark.yml"
+  pull_request:
+    branches: [main]
+    paths: *benchmark_paths
+
+permissions:
+  contents: write
+
+concurrency:
+  group: forecast-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Recompute the benchmark and compare (pull request)
+        if: github.event_name == 'pull_request'
+        run: python scripts/run_forecast_benchmark.py --check
+
+      - name: Recompute the benchmark (push to main)
+        if: github.event_name == 'push'
+        run: python scripts/run_forecast_benchmark.py
+
+      - name: Commit the refreshed benchmark (push to main)
+        if: github.event_name == 'push'
+        run: |
+          if [ -z "$(git status --porcelain -- docs/forecast-benchmark.md docs/forecast-benchmark.json)" ]; then
+            echo "Benchmark is already fresh."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/forecast-benchmark.md docs/forecast-benchmark.json
+            git commit -m "Refresh forecast benchmark (scripts/run_forecast_benchmark.py)"
+            git push origin HEAD:${{ github.ref_name }} || {
+              git pull --rebase origin ${{ github.ref_name }}
+              git push origin HEAD:${{ github.ref_name }}
+            }
+          fi

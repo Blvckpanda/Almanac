@@ -112,8 +112,10 @@ Ultra-short-term probabilistic forecasting from SCADA history only.
   inside the P10–P90 band, nominal 80%).
 - **The skill gate**: a skill score above zero means the model reduced
   error against the baseline. The report states the score and says
-  plainly when the model does not beat persistence. Until a committed
-  benchmark backs a claim, no accuracy claim is made.
+  plainly when the model does not beat persistence. The committed
+  numbers for the public datasets live in
+  [forecast-benchmark.md](forecast-benchmark.md); no accuracy claim is
+  made without them.
 
 ## 5. Limits, stated plainly
 

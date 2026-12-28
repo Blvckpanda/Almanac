@@ -1,0 +1,328 @@
+"""
+scripts/run_forecast_benchmark.py
+
+Run the chronological forecast backtest on the committed public datasets
+and write the benchmark table (docs/forecast-benchmark.md) plus its
+machine-readable twin (docs/forecast-benchmark.json).
+
+The output is deterministic: same code + same data → byte-identical
+files, so CI can tell a stale table from a fresh one.
+
+Usage:
+    python scripts/run_forecast_benchmark.py            # write the files
+    python scripts/run_forecast_benchmark.py --check    # fail if stale/regressed
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+# scripts/ is not a package and the entry point is
+# `python scripts/run_forecast_benchmark.py` — rebalance sys.path so root
+# modules are importable (see pyproject.toml's E402 exemption).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+import forecasting  # noqa: E402
+from forecasting import ingest as forecast_ingest  # noqa: E402
+from forecasting import schemas as forecast_schemas  # noqa: E402
+
+BENCHMARK_JSON = config.PROJECT_ROOT / "docs" / "forecast-benchmark.json"
+BENCHMARK_MD = config.PROJECT_ROOT / "docs" / "forecast-benchmark.md"
+
+CASES = [
+    {
+        "key": "wind",
+        "label": "Wind turbine SCADA (Kaggle)",
+        "schema": "wind",
+        "dataset": "data/turbine.csv",
+        "weather": None,
+        "dc_scale": 1.0,
+        "horizons": [6, 36, 144],
+    },
+    {
+        "key": "solar_weather",
+        "label": "Solar plant + weather sensors, Plant 1 (Kaggle)",
+        "schema": "solar_weather",
+        "dataset": "data/Plant_1_Generation_Data.csv",
+        "weather": "data/Plant_1_Weather_Sensor_Data.csv",
+        "dc_scale": 0.1,
+        "horizons": [4, 24, 96],
+    },
+]
+
+METRIC_KEYS = (
+    "nmae",
+    "nrmse",
+    "skill_score_mae",
+    "pinball_p10",
+    "pinball_p50",
+    "pinball_p90",
+    "coverage",
+)
+# Skill may drift by float noise without counting as a regression.
+SKILL_TOLERANCE = 0.0005
+
+
+def format_horizon(steps: int, interval_minutes: int) -> str:
+    """
+    Return the human-readable horizon label for a step count.
+
+    Parameters:
+        steps (int): horizon in cadence steps
+        interval_minutes (int): minutes per step
+
+    Returns:
+        str: e.g. "1.0 h (6 steps)"
+    """
+    hours = steps * interval_minutes / 60.0
+    return f"{hours:.1f} h ({steps} steps)"
+
+
+def gate_verdict(skill_score_mae: float) -> str:
+    """
+    Return the skill-gate verdict for one horizon.
+
+    Parameters:
+        skill_score_mae (float): skill vs the persistence baseline
+
+    Returns:
+        str: "passes" when the model beats persistence, else "no better"
+    """
+    return "passes" if skill_score_mae > 0 else "no better"
+
+
+def run_case(case: dict) -> dict:
+    """
+    Run the backtest for one dataset at every configured horizon.
+
+    Parameters:
+        case (dict): entry from CASES
+
+    Returns:
+        dict: {'key', 'label', 'schema', 'dataset', 'rows',
+            'interval_minutes', 'horizons': [...]}
+
+    Assumptions:
+        - The dataset files exist at the paths named in the case.
+    """
+    schema = case["schema"]
+    cfg = config.SCHEMA_REGISTRY[schema]
+    weather_path = (
+        config.PROJECT_ROOT / case["weather"] if case["weather"] else None
+    )
+    canonical = forecast_ingest.ingest_from_paths(
+        file_path=config.PROJECT_ROOT / case["dataset"],
+        schema_name=schema,
+        weather_path=weather_path,
+        dc_scale=case["dc_scale"],
+    )
+    horizons = []
+    for steps in case["horizons"]:
+        forecast_config = forecast_schemas.ForecastConfig(
+            schema_name=schema,
+            horizon_steps=steps,
+            dc_scale=case["dc_scale"],
+        )
+        result = forecasting.run_backtest(
+            canonical, schema_name=schema, forecast_config=forecast_config
+        )
+        summary = result.metrics_summary
+        entry = {"steps": steps, "interval_minutes": cfg["interval_minutes"]}
+        entry.update({key: round(float(summary[key]), 4) for key in METRIC_KEYS})
+        entry["n_predictions"] = int(summary["n_predictions"])
+        horizons.append(entry)
+    return {
+        "key": case["key"],
+        "label": case["label"],
+        "schema": schema,
+        "dataset": case["dataset"],
+        "rows": int(len(canonical)),
+        "interval_minutes": cfg["interval_minutes"],
+        "horizons": horizons,
+    }
+
+
+def run_all() -> dict:
+    """
+    Run every case in CASES.
+
+    Returns:
+        dict: {'app_version', 'cases': [run_case(...), ...]}
+    """
+    return {
+        "app_version": config.APP_VERSION,
+        "cases": [run_case(case) for case in CASES],
+    }
+
+
+def render_markdown(results: dict) -> str:
+    """
+    Render the benchmark results as the committed Markdown table.
+
+    Parameters:
+        results (dict): output of run_all()
+
+    Returns:
+        str: Markdown document
+    """
+    lines = [
+        "# Forecast benchmark",
+        "",
+        "Generated by `scripts/run_forecast_benchmark.py` from the committed",
+        "public datasets. Do not edit by hand: CI regenerates it and fails a",
+        "pull request when it is stale or when skill regresses.",
+        "",
+        "Model: `HistGradientBoostingQuantileForecaster` (P10/P50/P90) over",
+        "leakage-safe SCADA features; folds are chronological `TimeSeriesSplit`",
+        "with a purge gap equal to the horizon; the baseline is",
+        "persistence (wind) or clear-sky smart persistence (solar).",
+        "",
+    ]
+    for case in results["cases"]:
+        interval = case["interval_minutes"]
+        lines += [
+            f"## {case['label']}",
+            "",
+            f"`{case['dataset']}` — {case['rows']:,} rows, "
+            f"{interval}-minute cadence.",
+            "",
+            "| Horizon | nMAE | nRMSE | Skill vs persistence | Pinball P10 "
+            "| Pinball P50 | Pinball P90 | P10–P90 coverage | Gate |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for horizon in case["horizons"]:
+            lines.append(
+                f"| {format_horizon(horizon['steps'], interval)} "
+                f"| {horizon['nmae']:.1%} | {horizon['nrmse']:.1%} "
+                f"| {horizon['skill_score_mae']:+.1%} "
+                f"| {horizon['pinball_p10']:.3f} | {horizon['pinball_p50']:.3f} "
+                f"| {horizon['pinball_p90']:.3f} "
+                f"| {horizon['coverage']:.1%} "
+                f"| {gate_verdict(horizon['skill_score_mae'])} |"
+            )
+        passing = [
+            format_horizon(h["steps"], interval)
+            for h in case["horizons"]
+            if h["skill_score_mae"] > 0
+        ]
+        failing = [
+            format_horizon(h["steps"], interval)
+            for h in case["horizons"]
+            if h["skill_score_mae"] <= 0
+        ]
+        lines += [""]
+        if passing:
+            lines.append("**Skill gate passes:** " + ", ".join(passing) + ".")
+        if failing:
+            lines.append(
+                "**No better than persistence:** "
+                + ", ".join(failing)
+                + " — read those horizons as persistence."
+            )
+        lines.append("")
+    lines += [
+        "## How to read this",
+        "",
+        "- **nMAE / nRMSE** are normalised by the observed peak power when no",
+        "  documented nameplate capacity exists.",
+        "- **Skill vs persistence** is `1 − model MAE / baseline MAE` on the",
+        "  out-of-fold predictions; above zero means the median forecast",
+        "  reduced error against the baseline.",
+        "- **Pinball loss** scores the quantiles themselves; lower is better.",
+        "- **P10–P90 coverage** should sit near 80% for a calibrated model.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def compare_benchmark(committed: dict, fresh: dict) -> list[str]:
+    """
+    Compare a committed benchmark with a fresh run.
+
+    Parameters:
+        committed (dict): parsed docs/forecast-benchmark.json
+        fresh (dict): output of run_all()
+
+    Returns:
+        list[str]: human-readable issues; empty when identical and no
+            skill regressed
+    """
+    issues: list[str] = []
+    committed_cases = {case["key"]: case for case in committed.get("cases", [])}
+    for case in fresh["cases"]:
+        old_case = committed_cases.get(case["key"])
+        if old_case is None:
+            issues.append(f"{case['key']}: missing from the committed table")
+            continue
+        old_horizons = {
+            h["steps"]: h for h in old_case.get("horizons", [])
+        }
+        for horizon in case["horizons"]:
+            old = old_horizons.get(horizon["steps"])
+            label = format_horizon(horizon["steps"], case["interval_minutes"])
+            if old is None:
+                issues.append(f"{case['key']} {label}: new horizon, not committed")
+                continue
+            if horizon["skill_score_mae"] < old["skill_score_mae"] - SKILL_TOLERANCE:
+                issues.append(
+                    f"SKILL REGRESSION {case['key']} {label}: "
+                    f"{old['skill_score_mae']:+.4f} → {horizon['skill_score_mae']:+.4f}"
+                )
+            for key in METRIC_KEYS:
+                if abs(horizon[key] - old.get(key, 0.0)) > 1e-6:
+                    issues.append(
+                        f"{case['key']} {label}: {key} changed "
+                        f"({old.get(key)} → {horizon[key]})"
+                    )
+    return issues
+
+
+def main(argv: list[str] | None = None) -> int:
+    """
+    Entry point: write the benchmark files, or --check them.
+
+    Parameters:
+        argv (list[str] | None): argument list (defaults to sys.argv)
+
+    Returns:
+        int: exit code (0 on success)
+    """
+    parser = argparse.ArgumentParser(
+        prog="run_forecast_benchmark.py",
+        description=(
+            "Run the chronological forecast benchmark on the committed "
+            "public datasets and write docs/forecast-benchmark.*."
+        ),
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Compare a fresh run with the committed table instead of writing.",
+    )
+    args = parser.parse_args(argv)
+
+    fresh = run_all()
+    if args.check:
+        committed = json.loads(BENCHMARK_JSON.read_text(encoding="utf-8"))
+        issues = compare_benchmark(committed, fresh)
+        if issues:
+            print("Benchmark is stale or regressed:")
+            for issue in issues:
+                print(f"  - {issue}")
+            print("Regenerate: python scripts/run_forecast_benchmark.py")
+            return 1
+        print("Benchmark is fresh and no skill regressed.")
+        return 0
+
+    BENCHMARK_JSON.write_text(
+        json.dumps(fresh, indent=2) + "\n", encoding="utf-8"
+    )
+    BENCHMARK_MD.write_text(render_markdown(fresh), encoding="utf-8")
+    print(f"Benchmarks written → {BENCHMARK_JSON.name}, {BENCHMARK_MD.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
