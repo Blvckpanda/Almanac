@@ -1,0 +1,97 @@
+{
+  "app_version": "2.3.0",
+  "cases": [
+    {
+      "key": "wind",
+      "label": "Wind turbine SCADA (Kaggle)",
+      "schema": "wind",
+      "dataset": "data/turbine.csv",
+      "rows": 50530,
+      "interval_minutes": 10,
+      "horizons": [
+        {
+          "steps": 6,
+          "interval_minutes": 10,
+          "nmae": 0.085,
+          "nrmse": 0.1396,
+          "skill_score_mae": -0.0245,
+          "pinball_p10": 74.5193,
+          "pinball_p50": 153.728,
+          "pinball_p90": 77.2949,
+          "coverage": 0.8306,
+          "n_predictions": 42100
+        },
+        {
+          "steps": 36,
+          "interval_minutes": 10,
+          "nmae": 0.2056,
+          "nrmse": 0.2824,
+          "skill_score_mae": -0.1085,
+          "pinball_p10": 121.2476,
+          "pinball_p50": 371.9978,
+          "pinball_p90": 178.4816,
+          "coverage": 0.7788,
+          "n_predictions": 42075
+        },
+        {
+          "steps": 144,
+          "interval_minutes": 10,
+          "nmae": 0.3316,
+          "nrmse": 0.4143,
+          "skill_score_mae": -0.1828,
+          "pinball_p10": 129.2472,
+          "pinball_p50": 599.8958,
+          "pinball_p90": 293.3236,
+          "coverage": 0.7318,
+          "n_predictions": 41985
+        }
+      ]
+    },
+    {
+      "key": "solar_weather",
+      "label": "Solar plant + weather sensors, Plant 1 (Kaggle)",
+      "schema": "solar_weather",
+      "dataset": "data/Plant_1_Generation_Data.csv",
+      "rows": 68778,
+      "interval_minutes": 15,
+      "horizons": [
+        {
+          "steps": 4,
+          "interval_minutes": 15,
+          "nmae": 0.0532,
+          "nrmse": 0.1,
+          "skill_score_mae": 0.0872,
+          "pinball_p10": 27.3624,
+          "pinball_p50": 37.5258,
+          "pinball_p90": 16.678,
+          "coverage": 0.8632,
+          "n_predictions": 57202
+        },
+        {
+          "steps": 24,
+          "interval_minutes": 15,
+          "nmae": 0.0607,
+          "nrmse": 0.1137,
+          "skill_score_mae": 0.6049,
+          "pinball_p10": 28.9983,
+          "pinball_p50": 42.8546,
+          "pinball_p90": 18.2018,
+          "coverage": 0.8713,
+          "n_predictions": 56872
+        },
+        {
+          "steps": 96,
+          "interval_minutes": 15,
+          "nmae": 0.0637,
+          "nrmse": 0.1201,
+          "skill_score_mae": 0.1385,
+          "pinball_p10": 27.6824,
+          "pinball_p50": 44.9323,
+          "pinball_p90": 20.8397,
+          "coverage": 0.8523,
+          "n_predictions": 55614
+        }
+      ]
+    }
+  ]
+}
