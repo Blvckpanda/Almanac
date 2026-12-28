@@ -3,6 +3,29 @@
 Version history of the product. `APP_VERSION` in `config.py` is the
 machine-readable twin of the latest entry here.
 
+## 2.1.0 — Data Trust grade (2026-12-30)
+
+**Added**
+- `trust.py`: the Data Trust grade computed over the raw upload before
+  cleaning — four sub-scores (completeness 35%, timestamp integrity 25%,
+  sensor plausibility 25%, duplicates 15%), a 0–100 score, an A–F grade
+  and a plain-English fix list (max five lines).
+- Per-schema physical plausibility bounds in `config.SCHEMA_REGISTRY`
+  (`trust.bounds`), plus `TRUST_WEIGHTS`, `TRUST_GRADE_BOUNDS` and
+  `TRUST_SUBSCORE_LABELS` in `config.py`.
+- The HTML report's Trust block now shows the real scorecard (grade,
+  score, sub-scores, fix list) instead of the placeholder.
+- The Excel Summary sheet carries the Data Trust grade and its four
+  sub-scores.
+- Batch runs combine per-file trust results (row-weighted) into one
+  scorecard.
+- `tests/test_trust.py`.
+
+**Changed**
+- `pipeline.run_from_frames`, `run_from_paths` and `run_batch` compute
+  the trust grade right after ingestion and pass it to both exporters;
+  `export.export` and `html_export.export_html` accept `trust=`.
+
 ## 2.0.0 — Almanac (2026-12-29)
 
 The unification release: the diagnostic pipeline and the forecasting

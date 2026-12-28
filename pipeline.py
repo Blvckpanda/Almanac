@@ -33,6 +33,7 @@ import detect
 import export
 import html_export
 import ingest
+import trust
 import visualise
 
 # The single definition of the post-clean stage sequence. pipeline.py
@@ -270,6 +271,7 @@ def run_post_clean(
     on_analyse: Callable[[dict[str, pd.DataFrame]], None] | None = None,
     forecast_steps: int | None = None,
     provenance: dict | None = None,
+    trust: dict | None = None,
 ) -> PipelineResult:
     """
     Run the shared post-clean stages: ANALYSE → DETECT → VISUALISE → EXPORT.
@@ -420,6 +422,7 @@ def run_post_clean(
                 output_dir=target_dir,
                 schema=schema,
                 log_path=log_path,
+                trust=trust,
             )
             report_paths["excel"] = report_path
             emit(f"Report saved → {report_path}")
@@ -434,6 +437,7 @@ def run_post_clean(
                 log_path=log_path,
                 forecast=forecast_info,
                 provenance=provenance,
+                trust=trust,
             )
             report_paths["html"] = html_path
             emit(f"Report saved → {html_path}")
@@ -520,6 +524,12 @@ def run_from_frames(
     except Exception as e:
         raise SystemExit(f"Unexpected error during ingestion: {e}") from e
 
+    trust_result = trust.assess_trust(work_df, schema)
+    emit(
+        f"[TRUST] Data trust grade {trust_result['grade']} "
+        f"({trust_result['score']:.1f}/100)"
+    )
+
     try:
         rows_before = len(work_df)
         clean_df, run_id = clean.clean(
@@ -547,6 +557,7 @@ def run_from_frames(
         on_analyse=on_analyse,
         forecast_steps=forecast_steps,
         provenance=provenance,
+        trust=trust_result,
     )
 
 
@@ -631,6 +642,12 @@ def run_from_paths(
     except Exception as e:
         raise SystemExit(f"Unexpected error during ingestion: {e}") from e
 
+    trust_result = trust.assess_trust(raw_df, schema)
+    emit(
+        f"[TRUST] Data trust grade {trust_result['grade']} "
+        f"({trust_result['score']:.1f}/100)"
+    )
+
     try:
         rows_before = len(raw_df)
         clean_df, run_id = clean.clean(
@@ -658,6 +675,7 @@ def run_from_paths(
         on_analyse=on_analyse,
         forecast_steps=forecast_steps,
         provenance=provenance,
+        trust=trust_result,
     )
 
 
@@ -728,6 +746,7 @@ def run_batch(
 
     cleaned_frames: list[pd.DataFrame] = []
     run_ids: list[str] = []
+    trust_results: list[dict] = []
 
     for csv_path in csv_files:
         emit(f"\n[BATCH] Processing: {csv_path.name}")
@@ -737,6 +756,7 @@ def run_batch(
             raw_df = ingest.load_csv(csv_path)
             ingest.validate_schema(raw_df, schema)
             emit(_format_load_summary(raw_df))
+            trust_results.append(trust.assess_trust(raw_df, schema))
         except SystemExit as e:
             emit(f"[SKIP] {csv_path.name} — {e}")
             continue
@@ -779,6 +799,12 @@ def run_batch(
             "Check the [SKIP] messages above for details."
         )
 
+    trust_result = trust.combine_trust(trust_results)
+    if trust_result is not None:
+        emit(
+            f"[TRUST] Combined data trust grade {trust_result['grade']} "
+            f"({trust_result['score']:.1f}/100)"
+        )
     emit(f"\n[BATCH] Concatenating {len(cleaned_frames)} cleaned file(s)...")
     consolidated_df = pd.concat(cleaned_frames, ignore_index=True)
     emit(
@@ -799,4 +825,5 @@ def run_batch(
         on_analyse=on_analyse,
         forecast_steps=forecast_steps,
         provenance=provenance,
+        trust=trust_result,
     )

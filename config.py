@@ -192,10 +192,35 @@ ANOMALY_TYPE_COLORS = {
     ANOMALY_TYPE_PEER_UNDER:       "#D35400",
 }
 
+# ── Data Trust Grade ───────────────────────────────────────────────
+# Every report opens with a grade for the raw upload, computed before
+# cleaning. The score is 100 × the weighted mean of the four sub-scores.
+# Bounds are the plausible physical range for each column (None = open).
+TRUST_WEIGHTS = {
+    "completeness": 0.35,
+    "timestamps":   0.25,
+    "plausibility": 0.25,
+    "duplicates":   0.15,
+}
+TRUST_GRADE_BOUNDS = (
+    ("A", 90.0),
+    ("B", 80.0),
+    ("C", 70.0),
+    ("D", 60.0),
+    ("F", 0.0),
+)
+TRUST_SUBSCORE_LABELS = {
+    "completeness": "Completeness",
+    "timestamps":   "Timestamp integrity",
+    "plausibility": "Sensor plausibility",
+    "duplicates":   "Duplicates",
+}
+TRUST_FINDING_LIMIT = 5  # max fix-list lines shown
+
 # ── Product Identity ───────────────────────────────────────────────
 # Shown on reports and embedded in the Proof block of every run.
 APP_NAME = "Almanac"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 
 # ── Canonical Forecast Column Names ────────────────────────────────
 # The forecasting half reads the same SCHEMA_REGISTRY entries below
@@ -311,6 +336,14 @@ SCHEMA_REGISTRY = {
         },
         "interval_minutes":         10,
         "power_curve_bin_width":    0.5,  # IEC 61400-12-1: 0.5 m/s bins
+        "trust": {
+            "bounds": {
+                COL_ACTIVE_POWER:   (0.0, None),
+                COL_WIND_SPEED:     (0.0, 40.0),
+                COL_THEORETICAL:    (0.0, None),
+                COL_WIND_DIRECTION: (0.0, 360.0),
+            },
+        },
         "forecast": {
             "asset_type":  "wind",
             "target_col":  COL_ACTIVE_POWER,
@@ -377,6 +410,14 @@ SCHEMA_REGISTRY = {
         "primary_label":            "AC Power (kW)",
         "secondary_label":          "DC Power (kW)",
         "ratio_label":              "AC/DC Conversion Ratio",
+        "trust": {
+            "bounds": {
+                COL_DC_POWER:    (0.0, None),
+                COL_AC_POWER:    (0.0, None),
+                COL_DAILY_YIELD: (0.0, None),
+                COL_TOTAL_YIELD: (0.0, None),
+            },
+        },
         "asset_label":              "Solar Power",
         "display_names": {
             COL_SOLAR_DATETIME: "Timestamp",
@@ -475,6 +516,17 @@ SCHEMA_REGISTRY = {
         },
         "interval_minutes":         15,
         "hours_from_plant_intervals": True,
+        "trust": {
+            "bounds": {
+                COL_DC_POWER:            (0.0, None),
+                COL_AC_POWER:            (0.0, None),
+                COL_DAILY_YIELD:         (0.0, None),
+                COL_TOTAL_YIELD:         (0.0, None),
+                COL_IRRADIATION:         (0.0, 2000.0),
+                COL_AMBIENT_TEMPERATURE: (-60.0, 80.0),
+                COL_MODULE_TEMPERATURE:  (-60.0, 110.0),
+            },
+        },
         "forecast": {
             "asset_type":  "solar",
             "target_col":  COL_AC_POWER,
@@ -555,6 +607,13 @@ SCHEMA_REGISTRY = {
         "secondary_label":          "Water Flow Rate (m³/s)",
         "ratio_label":              "Conversion Ratio",
         "asset_label":              "Hydro Turbine",
+        "trust": {
+            "bounds": {
+                COL_HYDRO_GENERATED_POWER:   (0.0, None),
+                COL_HYDRO_FLOW:              (0.0, None),
+                COL_HYDRO_THEORETICAL_POWER: (0.0, None),
+            },
+        },
         "display_names": {
             COL_HYDRO_DATETIME:          "Timestamp",
             COL_HYDRO_FLOW:              "Water Flow Rate (m³/s)",

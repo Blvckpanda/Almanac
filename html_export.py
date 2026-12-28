@@ -41,6 +41,7 @@ def export_html(
     log_path: Path | None = None,
     forecast: dict | None = None,
     provenance: dict | None = None,
+    trust: dict | None = None,
 ) -> Path:
     """
     Generate and save the self-contained HTML report.
@@ -94,7 +95,10 @@ def export_html(
         _render_hero(cfg), _render_nav(has_power_curve, has_plant_summary),
         narrative_text, stats_html, plant_summary_html, anomaly_html,
         quality_html, power_curve_html, images_b64, chart_titles, schema,
-        trust_html=_render_trust_placeholder(),
+        trust_html=(
+            _render_trust_scorecard(trust)
+            if trust else _render_trust_placeholder()
+        ),
         forecast_html=_render_forecast_section(forecast, cfg) if forecast else "",
         proof_html=_render_proof_block(provenance, run_ids),
     )
@@ -573,6 +577,9 @@ def _build_html(
               letter-spacing: -0.01em; }}
   .callout {{ background: var(--card); border: 1px solid var(--line);
              border-radius: 12px; padding: 14px 16px; margin: 18px 0; }}
+  .trust-grade {{ display: inline-block; font-size: 1.6em; font-weight: 700;
+                 color: var(--deep); margin-right: 10px;
+                 vertical-align: middle; }}
   h2 {{ color: var(--deep); margin-top: 40px; }}
   h3 {{ color: var(--deep); }}
   .table-wrap {{ overflow-x: auto; margin: 20px 0;
@@ -749,5 +756,41 @@ def _render_proof_block(provenance: dict | None, run_ids: list[str] | None) -> s
         '<section id="proof">'
         "<h2>Proof</h2>"
         f'<div class="table-wrap"><table>{body}</table></div>'
+        "</section>"
+    )
+
+
+
+def _render_trust_scorecard(trust: dict) -> str:
+    """
+    Build the Trust block: letter grade, four sub-scores and the fix list
+    for the raw upload.
+
+    Parameters:
+        trust (dict): output of trust.assess_trust() or trust.combine_trust()
+
+    Returns:
+        str: Trust section HTML block
+    """
+    grade = _esc(trust["grade"])
+    score = float(trust["score"])
+    rows = "".join(
+        f"<tr><td>{_esc(config.TRUST_SUBSCORE_LABELS[key])}</td>"
+        f"<td>{float(trust['subscores'][key]):.1f} / 100</td></tr>"
+        for key in config.TRUST_SUBSCORE_LABELS
+    )
+    findings = trust.get("findings") or []
+    items = "".join(f"<li>{_esc(finding)}</li>" for finding in findings)
+    return (
+        '<section id="trust">'
+        "<h2>Trust</h2>"
+        '<div class="callout">'
+        f'<span class="trust-grade">{grade}</span>'
+        f"<strong>Data Trust score {score:.1f} / 100</strong> — graded over "
+        f"{int(trust.get('rows', 0)):,} raw rows before cleaning."
+        "</div>"
+        f'<div class="table-wrap"><table>{rows}</table></div>'
+        "<h3>What to fix first</h3>"
+        f"<ul>{items}</ul>"
         "</section>"
     )

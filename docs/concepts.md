@@ -36,8 +36,10 @@ python main.py --file data/turbine.csv --schema wind --format html --forecast 24
 
 Every HTML report is built around five blocks, in this order:
 
-1. **Trust** — can this data be trusted? A data-quality grade and a fix
-   list. *(Placeholder in 2.0.0; graded scoring is the next milestone.)*
+1. **Trust** — can this data be trusted? A letter grade (A–F), a score out
+   of 100, four sub-scores (completeness, timestamp integrity, sensor
+   plausibility, duplicates) and a plain-English fix list, computed over
+   the raw upload before any cleaning.
 2. **Performance** — what the plant produced against what it should have.
 3. **Findings** — every anomaly as a row: what, when, estimated lost
    energy, and what to do about it.

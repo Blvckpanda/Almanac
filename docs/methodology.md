@@ -7,6 +7,18 @@ this document names them rather than copying them.
 ## 1. Ingest, clean, log
 
 - CSV loaded, required columns validated against the schema contract.
+- **Data Trust grade** computed over the raw upload before cleaning:
+  - completeness — share of non-empty cells across the required columns;
+  - timestamp integrity — share of timestamps that parse under the
+    registered format × share of the expected cadence grid that is
+    present (gaps cost points);
+  - sensor plausibility — share of numeric values inside the schema's
+    registry bounds (`trust.bounds` in `config.py`);
+  - duplicates — share of rows that are exact duplicates.
+  The four are weighted (`TRUST_WEIGHTS`), mapped to a letter grade
+  (`TRUST_GRADE_BOUNDS`) and printed with a plain-English fix list. The
+  grade is a confidence statement about the upload, not a verdict on the
+  plant.
 - Clean order: deduplicate → coerce numerics → explicit `--dc-scale`
   (solar only) → null strategy (drop rows missing a critical column,
   median-fill scalar non-critical columns, never fill circular or

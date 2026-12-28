@@ -60,6 +60,7 @@ def export(
     output_dir: Path,
     schema: str,
     log_path: Path | None = None,
+    trust: dict | None = None,
 ) -> Path:
     """
     Assemble and save the multi-sheet Excel report.
@@ -97,7 +98,8 @@ def export(
 
     # Add sheets in required order
     _write_summary(
-        wb.create_sheet("Summary"), results, clean_df, cfg, run_ids, schema
+        wb.create_sheet("Summary"), results, clean_df, cfg, run_ids, schema,
+        trust=trust,
     )
     _write_dataframe(
         wb.create_sheet("Clean Data"),
@@ -157,6 +159,7 @@ def export(
 def _write_summary(
     ws, results: dict, clean_df: pd.DataFrame, cfg: dict,
     run_ids: list[str], schema: str,
+    trust: dict | None = None,
 ) -> None:
     """
     Write the Summary sheet with narrative paragraph and statistics table.
@@ -199,6 +202,27 @@ def _write_summary(
 
     # Style the header row (row 5)
     _style_header_row(ws, row_num=5, col_count=2)
+
+    # ── Component 3: Data Trust grade (when the pipeline supplied one)
+    if trust is not None:
+        base = 5 + len(stats_table) + 2
+        ws.cell(row=base, column=1, value="Data Trust Grade")
+        ws.cell(
+            row=base, column=2,
+            value=f"{trust['grade']} (score {trust['score']:.1f}/100)",
+        )
+        for offset, key in enumerate(config.TRUST_SUBSCORE_LABELS, start=1):
+            ws.cell(
+                row=base + offset,
+                column=1,
+                value=config.TRUST_SUBSCORE_LABELS[key],
+            )
+            ws.cell(
+                row=base + offset,
+                column=2,
+                value=trust["subscores"][key],
+            )
+        _style_header_row(ws, row_num=base, col_count=2)
 
 
 def _write_dataframe(

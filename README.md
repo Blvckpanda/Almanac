@@ -408,6 +408,7 @@ energy-data-dashboard/
 ├── export.py             # Excel workbook assembly
 ├── html_export.py        # Self-contained HTML report assembly
 ├── narrative.py          # Shared narrative text generation
+├── trust.py              # Data Trust grade over the raw upload
 ├── config.py             # All constants + SCHEMA_REGISTRY
 ├── pyproject.toml        # ruff and pytest configuration
 ├── requirements.txt      # Pinned core runtime dependencies (includes forecasting)
