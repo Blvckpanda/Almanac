@@ -3,6 +3,23 @@
 Version history of the product. `APP_VERSION` in `config.py` is the
 machine-readable twin of the latest entry here.
 
+## 2.4.0 — Fleet roll-up (2026-12-30)
+
+**Added**
+- `fleet.py`: `build_fleet()` turns a `--folder` batch run into a
+  per-plant table (one row per source file) with rows, energy, mean
+  power, observed peak, anomalies, lost energy, lost cost and **lost kWh
+  per MW of observed peak**, ranked by that last column.
+- The HTML report gains a **Fleet** block for batch runs: a card per
+  plant (lost kWh/MW), the ranked table and a fleet-totals footer. The
+  Trust block already carries the row-weighted combined grade, and the
+  Findings, Forecast and Proof blocks apply to the whole run.
+- `tests/test_fleet.py`.
+
+**Changed**
+- `pipeline.run_post_clean` adds `results["fleet"]` when the clean frame
+  carries `source_file`; the import-graph test now covers `fleet`.
+
 ## 2.3.0 — Published forecast benchmark (2026-12-30)
 
 **Added**

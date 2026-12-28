@@ -50,6 +50,11 @@ Every HTML report is built around five blocks, in this order:
    third party to tie the report to the exact data and version that
    produced it.
 
+A `--folder` batch run adds a **Fleet** block: one card per plant, the
+portfolio totals and the ranking by lost kWh per MW of observed peak —
+the Trust grade is the row-weighted fleet grade, and the Findings and
+Forecast blocks cover the whole run.
+
 The same run also writes an Excel workbook (multi-sheet: Summary, Clean
 Data, Trend Analysis, Efficiency Analysis, Charts, Anomaly Report, Data
 Quality Log, plus schema-specific sheets) and four chart images.

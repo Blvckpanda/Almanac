@@ -32,6 +32,7 @@ import config
 import detect
 import export
 import findings
+import fleet
 import html_export
 import ingest
 import trust
@@ -368,6 +369,10 @@ def run_post_clean(
     results["anomalies"] = findings.price_ledger(
         results["anomalies"], tariff_value
     )
+    if not clean_df.empty and "source_file" in clean_df.columns:
+        results["fleet"] = fleet.build_fleet(
+            clean_df, results["anomalies"], schema, currency_value
+        )
 
     # ── FORECAST (optional) ───────────────────────────────────────
     forecast_info: dict | None = None

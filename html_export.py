@@ -76,6 +76,10 @@ def export_html(
     )
     narrative_text = narrative.build_narrative(results, clean_df, schema)
     stats_html = _render_stats_cards(results, clean_df, cfg, run_ids)
+    fleet_html = (
+        _render_fleet(results["fleet"], currency_code)
+        if "fleet" in results else ""
+    )
     anomaly_html = _render_anomaly_summary(results, currency_code)
     fix_html = _render_fix_first(results, tariff_value, currency_code)
     quality_html = _render_quality_note(run_ids, log_path=log_path)
@@ -108,6 +112,7 @@ def export_html(
             if trust else _render_trust_placeholder()
         ),
         fix_html=fix_html,
+        fleet_html=fleet_html,
         forecast_html=_render_forecast_section(forecast, cfg) if forecast else "",
         proof_html=_render_proof_block(provenance, run_ids),
     )
@@ -564,6 +569,7 @@ def _build_html(
     schema: str,
     trust_html: str = "",
     fix_html: str = "",
+    fleet_html: str = "",
     forecast_html: str = "",
     proof_html: str = "",
 ) -> str:
@@ -687,6 +693,8 @@ def _build_html(
 
   <h2 id="headline-statistics">Headline Statistics</h2>
   {stats_cards_html}
+
+  {fleet_html}
 
   {plant_summary_html}
 
@@ -861,5 +869,69 @@ def _render_trust_scorecard(trust: dict) -> str:
         f'<div class="table-wrap"><table>{rows}</table></div>'
         "<h3>What to fix first</h3>"
         f"<ul>{items}</ul>"
+        "</section>"
+    )
+
+
+
+def _render_fleet(fleet_df, currency: str | None = None) -> str:
+    """
+    Build the Fleet block: one card per plant, portfolio totals and the
+    ranking by lost energy per MW of observed peak output.
+
+    Parameters:
+        fleet_df (pd.DataFrame): output of fleet.build_fleet()
+        currency (str | None): currency code for the cost column
+
+    Returns:
+        str: Fleet section HTML block, or "" when the frame is empty
+    """
+    if fleet_df is None or len(fleet_df) == 0:
+        return ""
+    currency_code = (currency or config.DEFAULT_CURRENCY).upper()
+    cost_col = f"Lost Cost ({currency_code})"
+
+    def _cell(value: object) -> str:
+        """Format one fleet-table cell for HTML."""
+        if isinstance(value, float):
+            return _esc(f"{value:,.1f}")
+        return _esc(value)
+
+    cards = "".join(
+        f'<div class="kpi"><div class="kpi-label">{_esc(row["Plant"])}</div>'
+        f'<div class="kpi-value">{float(row["Lost per MW (kWh/MW)"]):,.1f}'
+        " kWh/MW lost</div></div>"
+        for _, row in fleet_df.iterrows()
+    )
+    header = "".join(f"<th>{_esc(col)}</th>" for col in fleet_df.columns)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{_cell(v)}</td>" for v in row.tolist()) + "</tr>"
+        for _, row in fleet_df.iterrows()
+    )
+    totals = {
+        "Plant": "Fleet total",
+        "Rows": f"{int(fleet_df['Rows'].sum()):,}",
+        "Energy (kWh)": f"{float(fleet_df['Energy (kWh)'].sum()):,.1f}",
+        "Anomalies": f"{int(fleet_df['Anomalies'].sum()):,}",
+        "Lost Energy (kWh)": f"{float(fleet_df['Lost Energy (kWh)'].sum()):,.1f}",
+        cost_col: (
+            findings.format_money(float(fleet_df[cost_col].sum()), currency_code)
+            if cost_col in fleet_df.columns else "—"
+        ),
+    }
+    footer = "".join(
+        f"<th>{_esc(totals.get(col, '—'))}</th>" for col in fleet_df.columns
+    )
+    return (
+        '<section id="fleet">'
+        "<h2>Fleet</h2>"
+        f'<div class="kpi-band">{cards}</div>'
+        '<div class="table-wrap"><table>'
+        f"<thead><tr>{header}</tr></thead>"
+        f"<tbody>{body}</tbody>"
+        f"<tfoot><tr>{footer}</tr></tfoot>"
+        "</table></div>"
+        "<p>Ranked by estimated lost energy per MW of observed peak output "
+        "across the plants in this run.</p>"
         "</section>"
     )
