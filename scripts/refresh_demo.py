@@ -4,11 +4,13 @@ scripts/refresh_demo.py
 Regenerate the committed live-demo report (docs/index.html) from the
 real SCADA dataset and stamp it with the git SHA that produced it.
 
-Background: data/ is gitignored by design, so CI can never rebuild
-the demo — it is a committed build artefact. Historically refreshing
-it meant a two-command ritual from the README (run the pipeline, then
-rename today's report over docs/index.html). This script replaces
-that ritual with one command and records provenance: an HTML comment
+Background: data/turbine.csv is the committed demo dataset, so CI can
+rebuild the demo — this script is what `demo-freshness.yml` runs to keep
+docs/index.html in step with report-producing code. Historically
+refreshing it meant a two-command ritual from the README (run the
+pipeline, then rename today's report over docs/index.html). This script
+replaces that ritual with one command and records provenance: an HTML
+comment
 
     <!-- demo-sha: <full git SHA> -->
 
@@ -85,7 +87,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=config.PROJECT_ROOT / "data" / "turbine.csv",
         help="SCADA CSV to regenerate the demo from (default: "
-             "data/turbine.csv — gitignored; keep a local copy).",
+             "data/turbine.csv — committed with the repo).",
     )
     parser.add_argument(
         "--schema",
@@ -166,9 +168,8 @@ def generate_report(
     """
     if not csv_path.is_file():
         raise SystemExit(
-            f"Demo dataset not found: {csv_path}. data/ is gitignored by "
-            "design — keep a local copy of the real dataset there, or "
-            "pass --file to point at it."
+            f"Demo dataset not found: {csv_path}. Pass --file to point "
+            "at the real wind SCADA CSV."
         )
 
     temp_log = work_dir / "data_quality.log"

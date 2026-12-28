@@ -1,15 +1,21 @@
 name: Live demo freshness
 
-# docs/index.html is a committed build artefact (data/ is gitignored,
-# so CI cannot rebuild it). This job fails when report-producing code
-# changed since the demo was last generated — the provenance stamp
-# `<!-- demo-sha: <sha> -->` written by scripts/refresh_demo.py is the
-# source of truth. Regenerate with: python scripts/refresh_demo.py
+# docs/index.html is a committed build artefact of the real 50,530-row
+# wind SCADA run. data/turbine.csv is committed so CI can rebuild it.
+#
+# On a push to main that touches report-producing code, CI regenerates
+# the demo and commits it back (the phone-friendly path: nobody has to
+# run the script by hand). On a pull request it regenerates and fails
+# when the committed demo is stale.
+#
+# Provenance lines (the `Generated on` and `demo-sha` comments) are
+# ignored when comparing, so a fresh report with a new stamp is not
+# treated as a change.
 
 on:
   push:
     branches: [main]
-    paths:
+    paths: &report_paths
       - "main.py"
       - "pipeline.py"
       - "config.py"
@@ -21,22 +27,19 @@ on:
       - "html_export.py"
       - "narrative.py"
       - "requirements.txt"
+      - "data/turbine.csv"
+      - "scripts/refresh_demo.py"
       - ".github/workflows/demo-freshness.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "main.py"
-      - "pipeline.py"
-      - "config.py"
-      - "ingest.py"
-      - "clean.py"
-      - "analyse.py"
-      - "detect.py"
-      - "visualise.py"
-      - "html_export.py"
-      - "narrative.py"
-      - "requirements.txt"
-      - ".github/workflows/demo-freshness.yml"
+    paths: *report_paths
+
+permissions:
+  contents: write
+
+concurrency:
+  group: demo-freshness-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   freshness:
@@ -44,27 +47,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # full history: we diff against the stamp's SHA
+          # Check out the branch itself (not a detached HEAD) so the bot
+          # commit can be pushed back on a push event.
+          ref: ${{ github.head_ref || github.ref_name }}
 
-      - name: Check the demo is fresh
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Regenerate the demo report
+        run: python scripts/refresh_demo.py
+
+      - name: Compare the committed demo with the fresh one
+        id: compare
         run: |
-          sha=$(grep -o 'demo-sha: [0-9a-f]\{40\}' docs/index.html \
-            | head -1 | awk '{print $2}')
-          if [ -z "$sha" ]; then
-            echo "::error::docs/index.html has no demo-sha stamp."
-            echo "Regenerate it: python scripts/refresh_demo.py"
-            exit 1
+          STAMP='^<!-- (Generated on .* by scripts/refresh_demo\.py|demo-sha: [0-9a-f]{40}) -->'
+          git show HEAD:docs/index.html | grep -v -E "$STAMP" > /tmp/before.html
+          grep -v -E "$STAMP" docs/index.html > /tmp/after.html
+          if diff -q /tmp/before.html /tmp/after.html >/dev/null; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Demo is fresh."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Demo is stale."
           fi
 
-          changed=$(git diff --name-only "${sha}..${GITHUB_SHA}" -- \
-            main.py pipeline.py config.py ingest.py clean.py analyse.py detect.py \
-            visualise.py html_export.py narrative.py requirements.txt)
-          if [ -n "$changed" ]; then
-            echo "::error::Report-producing code changed since the committed demo was generated (${sha}). Regenerate it: python scripts/refresh_demo.py"
-            echo "  python scripts/refresh_demo.py"
-            echo "Changed files:"
-            echo "$changed"
-            exit 1
-          fi
+      - name: Commit the refreshed demo (push to main)
+        if: github.event_name == 'push' && steps.compare.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/index.html
+          git commit -m "Refresh live demo report (scripts/refresh_demo.py)"
+          git push origin HEAD:${{ github.ref_name }}
 
-          echo "Live demo is fresh (generated at commit ${sha})."
+      - name: Fail when the committed demo is stale (pull request)
+        if: github.event_name == 'pull_request' && steps.compare.outputs.changed == 'true'
+        run: |
+          echo "::error::docs/index.html is stale. Regenerate it: python scripts/refresh_demo.py"
+          diff --stat /tmp/before.html /tmp/after.html || true
+          exit 1

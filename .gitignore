@@ -15,8 +15,10 @@ __pycache__/
 *.py[cod]
 *.pyo
 
-# Data files — never commit raw CSVs
-data/
+# Data files — raw CSVs are not committed, except the wind demo dataset
+# that CI uses to regenerate docs/index.html (see demo-freshness.yml)
+data/*
+!data/turbine.csv
 
 # Generated output — reports and charts are build artefacts
 output/

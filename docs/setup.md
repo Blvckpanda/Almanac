@@ -76,9 +76,11 @@ holds the forecasting half's tests.
 `.github/workflows/tests.yml` runs ruff, then pytest on Python 3.11 and
 3.12 on every push and pull request to `main`.
 
-`.github/workflows/demo-freshness.yml` fails a push that changes
-report-producing code without also regenerating `docs/index.html` (the
-live demo). Regenerate it locally with the wind dataset in place:
+`.github/workflows/demo-freshness.yml` keeps the committed live demo
+(`docs/index.html`) in step with report-producing code. The demo dataset
+is committed at `data/turbine.csv`, so CI regenerates the report with
+`scripts/refresh_demo.py` and commits it back on a push to main; on a
+pull request it fails when the committed demo is stale. Locally:
 
 ```bash
 python scripts/refresh_demo.py
@@ -93,4 +95,4 @@ python scripts/refresh_demo.py
 | `--dc-scale is only valid for schemas with a DC power column` | Passed for wind or hydro | Remove the flag |
 | `--forecast is not available for schema 'hydro'` | Forecasting covers `wind`, `solar`, `solar_weather` only | Use a forecastable schema |
 | `AC/DC conversion ratio is implausible` warning | The DC export is on a different scale from AC | Pass `--dc-scale` explicitly (the report logs the scaling) |
-| Demo-freshness job fails on CI | Report code changed and `docs/index.html` is stale | Run `python scripts/refresh_demo.py` and commit |
+| Demo-freshness job fails on CI | A pull request changed report code and `docs/index.html` is stale | Run `python scripts/refresh_demo.py` and commit; a push to main refreshes it automatically |

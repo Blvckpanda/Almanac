@@ -38,7 +38,7 @@ standards and decision record live in `context/`.
 
 ## Live Demo
 
-The **[live demo](https://blvckpanda.github.io/energy-data-dashboard/)** is the pipeline's self-contained HTML report for the real wind SCADA dataset, committed at `docs/index.html` and served by GitHub Pages (branch `main`, path `/docs`). Refresh it with one command (requires the gitignored dataset in `data/turbine.csv`):
+The **[live demo](https://blvckpanda.github.io/energy-data-dashboard/)** is the pipeline's self-contained HTML report for the real wind SCADA dataset, committed at `docs/index.html` and served by GitHub Pages (branch `main`, path `/docs`). The dataset itself is committed at `data/turbine.csv` so CI can rebuild it: a push that changes report-producing code regenerates the demo and commits it back. Locally, refresh it with one command:
 
 ```bash
 python scripts/refresh_demo.py        # regenerate, stamp and overwrite
@@ -429,7 +429,7 @@ energy-data-dashboard/
 │   ├── crosscheck_power_curve.py  # IEC power-curve parity check
 │   └── refresh_demo.py            # Regenerates + stamps docs/index.html
 ├── tests/                # pytest suite (synthetic data; forecasting/ subdir)
-├── data/                 # Input CSV files (gitignored)
+├── data/                 # Input CSV files (gitignored except turbine.csv)
 ├── output/               # Generated reports and charts (gitignored)
 ├── logs/                 # data_quality.log (gitignored)
 ├── docs/screenshots/     # README images
